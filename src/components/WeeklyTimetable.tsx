@@ -9,23 +9,17 @@ import {
   ChevronRight, 
   CalendarDays, 
   ChevronDown, 
-  ChevronUp, 
   Car, 
   Phone, 
   MessageSquare, 
-  ShieldCheck, 
-  CheckCircle2, 
   Star, 
-  X, 
-  Sparkles,
-  Accessibility,
-  Armchair
 } from 'lucide-react';
-import { TransitBooking } from '@/types';
+
+import { BookingProgress, BookingStepLabel, type BookingStep } from './BookingProgress';
+import { VanLayoutDiagram } from './VanLayoutDiagram';
 
 interface WeeklyTimetableProps {
-  bookings: TransitBooking[];
-  onSelectSlot: (dayName: string, timeSlot: string) => void;
+  children: (date: string, legacyDate: string, onProgress: (completed: BookingStep) => void) => React.ReactNode;
 }
 
 export const TIME_SLOTS_TABLE = [
@@ -110,8 +104,7 @@ export const parseSlotStartMinutes = (slot: string): number => {
 };
 
 export const WeeklyTimetable: React.FC<WeeklyTimetableProps> = ({
-  bookings,
-  onSelectSlot,
+  children,
 }) => {
   const { t, language } = useLanguage();
   const { profiles, vehicles, isDateBlockedByLeave, isDateBlockedByMaintenance, getDriverRating } = useApp();
@@ -125,6 +118,10 @@ export const WeeklyTimetable: React.FC<WeeklyTimetableProps> = ({
     seats: '7 Passengers (Row 1: Driver + 1 Pax | Row 2: 4 Regular Seats | Row 3: 2 Wheelchair Bays)',
     image_url: '/images/toyota-hiace-van.jpg',
   };
+  const seatingConfiguration = activeVehicle.seats || '';
+  const hasStandardLayout = /driver\s*\+\s*1\s*(?:pax|passenger)/i.test(seatingConfiguration)
+    && /row 2:\s*4\s/i.test(seatingConfiguration)
+    && /row 3:\s*2\s+wheelchair/i.test(seatingConfiguration);
   const [selectedIsoDate, setSelectedIsoDate] = useState<string>('2026-11-10');
   const [selectedDayObj, setSelectedDayObj] = useState<DaySchedule>({
     key: 'tue',
@@ -135,6 +132,8 @@ export const WeeklyTimetable: React.FC<WeeklyTimetableProps> = ({
   });
 
   // Expandable calendar state
+  const [formProgress, setFormProgress] = useState<BookingStep>(1);
+  const [hasSelectedDate, setHasSelectedDate] = useState(false);
   const [isCalendarExpanded, setIsCalendarExpanded] = useState<boolean>(false);
   const [calendarMonth, setCalendarMonth] = useState<number>(10);
   const [calendarYear, setCalendarYear] = useState<number>(2026);
@@ -155,8 +154,6 @@ export const WeeklyTimetable: React.FC<WeeklyTimetableProps> = ({
     }
   }, []);
 
-  // USER SPEC: Clickable to view vehicle & driver details pop up (live database values)
-  const [isVehicleModalOpen, setIsVehicleModalOpen] = useState<boolean>(false);
 
   const monthNamesEn = [
     'January', 'February', 'March', 'April', 'May', 'June',
@@ -211,85 +208,11 @@ export const WeeklyTimetable: React.FC<WeeklyTimetableProps> = ({
       isToday: isoDate === todayIso,
     };
 
+    if (isoDate !== selectedIsoDate) setFormProgress(1);
+    setHasSelectedDate(true);
     setSelectedDayObj(customDay);
     setSelectedIsoDate(isoDate);
     setIsCalendarExpanded(false);
-  };
-
-  const getSlotStatus = (day: DaySchedule, slot: string) => {
-    if (day.isHoliday) {
-      return { status: 'close', label: day.holidayReason || t('timetable.legendClosed', 'Closed') };
-    }
-
-    if (isDateBlockedByLeave(day.isoDate) || isDateBlockedByLeave(day.dateStr)) {
-      return { status: 'close', label: 'Driver On Leave' };
-    }
-
-    if (isDateBlockedByMaintenance(day.isoDate) || isDateBlockedByMaintenance(day.dateStr)) {
-      return { status: 'close', label: language === 'zh' ? '车辆检修中' : language === 'ms' ? 'Penyelenggaraan Van' : 'Van Maintenance' };
-    }
-
-    // Date & Time sensitivity check:
-    // 1. Date must be from today onwards (past dates are closed)
-    // 2. If date is today, time must be at least 2 hours from current time
-    const now = nowDate || new Date(2026, 10, 10);
-    const todayYmd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-
-    if (nowDate && day.isoDate < todayYmd) {
-      return { status: 'close', label: t('timetable.legendClosed', 'Closed') };
-    }
-
-    if (nowDate && day.isoDate === todayYmd) {
-      const currentMinutes = now.getHours() * 60 + now.getMinutes();
-      const slotStartMinutes = parseSlotStartMinutes(slot);
-      // Must be at least 2 hours (120 minutes) from current time
-      if (slotStartMinutes < currentMinutes + 120) {
-        return { status: 'close', label: t('timetable.legendClosed', 'Closed') };
-      }
-    }
-
-    const slotStart = slot.split(' - ')[0].trim().toLowerCase();
-    
-    // Only count genuine bookings from Supabase
-    const matchedBookings = bookings.filter(b => {
-      const bTime = b.appointment_time.trim().toLowerCase();
-      const bDate = b.date?.toLowerCase() || '';
-      const dayMatches = bDate.includes(day.name.toLowerCase()) || 
-        bDate.includes(day.dateStr.toLowerCase()) || 
-        bDate.includes(day.isoDate);
-      return dayMatches && (bTime.startsWith(slotStart) || slot.toLowerCase().includes(bTime));
-    });
-
-    if (matchedBookings.length === 0) {
-      return { status: 'available', label: '' };
-    }
-
-    const hasPending = matchedBookings.some(b => b.status === 'pending');
-    if (hasPending) {
-      return { status: 'pending', label: t('timetable.legendPending', 'Pending') };
-    }
-
-    const approvedCount = matchedBookings.filter(b => b.status !== 'declined').length;
-    if (approvedCount >= 7) {
-      return { status: 'booked', label: t('timetable.legendBooked', 'Booked') };
-    }
-
-    return { status: 'available', label: '' };
-  };
-
-  const handleCellClick = (day: DaySchedule, slot: string, slotStatus: string) => {
-    if (
-      slotStatus === 'close' || 
-      slotStatus === 'booked' || 
-      isDateBlockedByLeave(day.isoDate) || 
-      isDateBlockedByLeave(day.dateStr) ||
-      isDateBlockedByMaintenance(day.isoDate) ||
-      isDateBlockedByMaintenance(day.dateStr)
-    ) {
-      return;
-    }
-    const cleanTime = slot.split(' - ')[0].toUpperCase();
-    onSelectSlot(`${day.name}, ${day.dateStr}`, cleanTime);
   };
 
   // Generate days for the expanded calendar month
@@ -321,29 +244,144 @@ export const WeeklyTimetable: React.FC<WeeklyTimetableProps> = ({
     }
   };
 
+  const canBookSelectedDate = hasSelectedDate && !selectedDayObj.isHoliday
+    && !isDateBlockedByLeave(selectedIsoDate) && !isDateBlockedByLeave(selectedDayObj.dateStr)
+    && !isDateBlockedByMaintenance(selectedIsoDate) && !isDateBlockedByMaintenance(selectedDayObj.dateStr);
+
+  const selectorButtonClass = "flex items-center gap-2 px-4 py-2 rounded-xl bg-[#F37021] text-white font-black text-xs shadow-xs hover:bg-[#D9530F] transition-all tap-target self-start sm:self-auto";
+
   return (
     <div className="w-full bg-white rounded-2xl border border-neutral-200 shadow-xs overflow-hidden">
-      {/* 1. CHOOSE DATE OF SERVICE (WITH EXPANDABLE CALENDAR BUTTON) */}
+      <BookingProgress completed={canBookSelectedDate ? formProgress : 0} />
+      <details className="group border-b border-neutral-200">
+        <summary className="flex cursor-pointer list-none items-center gap-3 px-5 py-4 hover:bg-neutral-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-orange-600 [&::-webkit-details-marker]:hidden">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-orange-50 text-orange-800">
+            <Car className="size-5" aria-hidden="true" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold text-neutral-950">
+              {t('vanInfo.title', 'Vehicle & Driver Specifications')}
+            </span>
+            <span className="block text-sm text-neutral-600">{activeVehicle.brand} · {activeVehicle.plate}</span>
+          </span>
+          <ChevronDown className="size-5 shrink-0 text-neutral-600 motion-safe:transition-transform group-open:rotate-180" aria-hidden="true" />
+        </summary>
+      <div className="space-y-4 border-t border-neutral-200 px-5 py-4">
+        <section aria-labelledby="vehicle-model">
+          <div className="relative aspect-[2/1] max-h-64 overflow-hidden rounded-xl bg-neutral-100">
+            <Image
+              src={activeVehicle.image_url || '/images/toyota-hiace-van.jpg'}
+              alt={`${activeVehicle.brand} ${activeVehicle.model}`}
+              fill
+              sizes="(max-width: 512px) 100vw, 472px"
+              className="object-cover"
+            />
+          </div>
+          <h5 id="vehicle-model" className="mt-3 text-base font-semibold text-neutral-950">
+            {activeVehicle.brand} {activeVehicle.model}
+          </h5>
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-neutral-600">
+            <span>{activeVehicle.plate}</span>
+            <span aria-hidden="true">·</span>
+            <span className="capitalize">
+              {activeVehicle.status === 'active' ? (language === 'zh' ? '在勤' : language === 'ms' ? 'Aktif' : 'Active') : activeVehicle.status}
+            </span>
+          </p>
+
+          <dl className="mt-4 space-y-3 rounded-xl bg-neutral-50 p-4 text-sm leading-relaxed">
+            <div>
+              <dt className="font-semibold text-neutral-950">{t('vanInfo.capacityTitle', 'Seating Configuration')}</dt>
+              <dd className="mt-3 text-neutral-700">
+                {hasStandardLayout ? <VanLayoutDiagram /> : seatingConfiguration || '7 Passengers (Wheelchair + Cabin Seats)'}
+              </dd>
+            </div>
+            {activeVehicle.notes && (
+              <div>
+                <dt className="font-semibold text-neutral-950">
+                  {language === 'zh' ? '车辆规格与无障碍设备' : language === 'ms' ? 'Spesifikasi & Peralatan' : 'Specifications & Notes'}
+                </dt>
+                <dd className="text-neutral-700">{activeVehicle.notes}</dd>
+              </div>
+            )}
+          </dl>
+        </section>
+
+        <section aria-labelledby="vehicle-driver" className="space-y-3 rounded-xl border border-orange-100 bg-orange-50/40 p-4">
+          <div className="flex items-center gap-3">
+            <div className="relative size-14 shrink-0 overflow-hidden rounded-full bg-neutral-100">
+              <Image
+                src={driverProfile?.avatar_url || '/images/driver-johan.jpg'}
+                alt=""
+                fill
+                sizes="56px"
+                className="object-cover"
+              />
+            </div>
+            <div className="min-w-0">
+              <h5 id="vehicle-driver" className="font-semibold text-neutral-950">{driverProfile?.full_name || 'Johan bin Ariffin'}</h5>
+              <p className="text-sm text-neutral-600">{t('vanInfo.driverTitle', 'Dedicated NGO Assisted Transit Driver')}</p>
+              <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-neutral-700">
+                <span className="flex gap-0.5" aria-hidden="true">
+                  {[1, 2, 3, 4, 5].map(star => (
+                    <Star key={star} className={`size-3.5 ${star <= driverRating.stars ? 'fill-amber-400 text-amber-600' : 'text-neutral-300'}`} />
+                  ))}
+                </span>
+                <span className="font-semibold text-neutral-950">{driverRating.display} / 5</span>
+                <span>
+                  {driverRating.count > 0
+                    ? (language === 'zh' ? `（${driverRating.count} 条评价）` : language === 'ms' ? `(${driverRating.count} ulasan)` : `(${driverRating.count} ${driverRating.count === 1 ? 'review' : 'reviews'})`)
+                    : (language === 'zh' ? '（初始评分）' : language === 'ms' ? '(Penilaian awal)' : '(Initial rating)')}
+                </span>
+              </div>
+            </div>
+          </div>
+          <p className="text-sm leading-relaxed text-neutral-700">
+            {t('vanInfo.experience', '8 Years Certified Accessible Transit Experience')}
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <a
+              href={`tel:${driverProfile?.phone || '+60193827104'}`}
+              className="flex min-h-11 items-center justify-center gap-2 rounded-lg border border-neutral-200 bg-white px-2 text-sm font-semibold text-neutral-900 hover:bg-neutral-50"
+            >
+              <Phone className="size-4" aria-hidden="true" />
+              {t('vanInfo.call', 'Call')}
+            </a>
+            <a
+              href={`https://wa.me/${(driverProfile?.phone || '60193827104').replace(/[^0-9]/g, '')}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex min-h-11 items-center justify-center gap-2 rounded-lg border border-neutral-200 px-2 text-sm font-semibold text-neutral-900 hover:bg-neutral-50"
+            >
+              <MessageSquare className="size-4" aria-hidden="true" />
+              {t('vanInfo.whatsapp', 'WhatsApp')}
+            </a>
+          </div>
+        </section>
+      </div>
+      </details>
+
+      {/* Date selector */}
       <div className="p-5 border-b border-neutral-200 bg-neutral-50/70 space-y-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <h3 className="text-sm font-extrabold text-neutral-900 tracking-tight">
-            1. {t('timetable.selectDate', 'Choose Date of Service')}
+            <BookingStepLabel step={1}>{t('timetable.selectDate', 'Choose Date of Service')}</BookingStepLabel>
           </h3>
 
           <button
             type="button"
+            id="booking-step-1"
             onClick={() => setIsCalendarExpanded(!isCalendarExpanded)}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#F37021] text-white font-black text-xs shadow-xs hover:bg-[#D9530F] transition-all tap-target self-start sm:self-auto"
+            aria-expanded={isCalendarExpanded}
+            className={`${selectorButtonClass} scroll-mt-24`}
           >
             <CalendarDays className="h-4 w-4 text-orange-200" />
             <span>
-              {t('timetable.selectDate', 'Select Date')}: {getLocalizedDayName(selectedDayObj.name)}, {selectedDayObj.dateStr}
+              {hasSelectedDate ? `${getLocalizedDayName(selectedDayObj.name)}, ${selectedDayObj.dateStr}` : t('timetable.selectDate', 'Select Date')}
             </span>
-            {isCalendarExpanded ? (
-              <ChevronUp className="h-4 w-4 ml-1" />
-            ) : (
-              <ChevronDown className="h-4 w-4 ml-1" />
-            )}
+            <ChevronDown
+              aria-hidden="true"
+              className={`ml-1 size-4 motion-safe:transition-transform motion-safe:duration-300 ${isCalendarExpanded ? 'rotate-180' : ''}`}
+            />
           </button>
         </div>
 
@@ -423,41 +461,16 @@ export const WeeklyTimetable: React.FC<WeeklyTimetableProps> = ({
             </div>
 
             <p className="text-[10px] text-[#F37021] text-center font-bold pt-1">
-              {t('timetable.clickUpcomingDate', 'Click any upcoming date to expand its accessible transit timetable')}
+              {t('bookingFlow.upcoming', 'Choose an upcoming service date')}
             </p>
           </div>
         )}
       </div>
 
-      {/* 2. EXPANDED TIMETABLE FOR THAT PARTICULAR DATE ONLY */}
+      {/* Booking steps and service notices */}
       <div className="p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <h3 className="text-sm font-extrabold text-neutral-900 tracking-tight">
-              2. {t('timetable.availableTimeslotsFor', 'Available Timeslots for')} {getLocalizedDayName(selectedDayObj.name)}, {selectedDayObj.dateStr}
-            </h3>
-            {selectedDayObj.isToday && (
-              <span className="text-[10px] font-black bg-orange-100 text-orange-950 px-2 py-0.5 rounded-full border border-orange-300">
-                {t('common.today', 'Today')}
-              </span>
-            )}
-          </div>
-
-          {/* USER SPEC: Clickable to view vehicle & driver details pop up */}
-          <button
-            type="button"
-            onClick={() => setIsVehicleModalOpen(true)}
-            className="group flex items-center gap-2 px-3.5 py-1.5 rounded-xl border border-orange-200 bg-orange-50/80 hover:bg-orange-100 text-orange-950 text-xs font-mono font-bold transition-all tap-target self-start sm:self-auto shadow-2xs hover:shadow-xs active:scale-95"
-            title={t('vanInfo.clickToView', 'Click to view vehicle & driver details')}
-          >
-            <Car className="h-4 w-4 text-[#F37021]" />
-            <span className="font-extrabold">{activeVehicle.brand} ({activeVehicle.plate})</span>
-            <ChevronDown className="h-4 w-4 text-neutral-500 group-hover:text-[#F37021]" />
-          </button>
-        </div>
-
         {/* VEHICLE UNDER MAINTENANCE WARNING BANNER - TRANSLATED IN EN, ZH, MS */}
-        {(isDateBlockedByMaintenance(selectedIsoDate) || isDateBlockedByMaintenance(selectedDayObj.dateStr)) && (
+        {hasSelectedDate && (isDateBlockedByMaintenance(selectedIsoDate) || isDateBlockedByMaintenance(selectedDayObj.dateStr)) && (
           <div className="rounded-xl border border-rose-300 bg-rose-50 p-4 shadow-xs space-y-1 animate-in fade-in-50">
             <div className="flex items-center gap-2 text-rose-950 font-bold text-xs sm:text-sm">
               <span className="h-2 w-2 rounded-full bg-rose-600 animate-pulse" />
@@ -480,7 +493,7 @@ export const WeeklyTimetable: React.FC<WeeklyTimetableProps> = ({
         )}
 
         {/* DRIVER ON LEAVE WARNING BANNER - TRANSLATED IN EN, ZH, MS */}
-        {(isDateBlockedByLeave(selectedIsoDate) || isDateBlockedByLeave(selectedDayObj.dateStr)) && (
+        {hasSelectedDate && (isDateBlockedByLeave(selectedIsoDate) || isDateBlockedByLeave(selectedDayObj.dateStr)) && (
           <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 shadow-xs space-y-1">
             <div className="flex items-center gap-2 text-amber-950 font-bold text-xs sm:text-sm">
               <span className="h-2 w-2 rounded-full bg-amber-500" />
@@ -495,293 +508,13 @@ export const WeeklyTimetable: React.FC<WeeklyTimetableProps> = ({
           </div>
         )}
 
-        {/* VEHICLE & DRIVER DETAILS POP-UP MODAL (FROM DATABASE) */}
-        {isVehicleModalOpen && (
-          <div 
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/50 backdrop-blur-xs animate-in fade-in-50 duration-200"
-            onClick={() => setIsVehicleModalOpen(false)}
-            role="dialog"
-            aria-modal="true"
-          >
-            <div 
-              className="relative w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl border border-neutral-200 bg-white p-5 sm:p-7 shadow-xl space-y-5 animate-in zoom-in-95 duration-200"
-              onClick={(e) => e.stopPropagation()}
-            >
-              {/* Header with Title, Badge, and Close Button */}
-              <div className="flex items-center justify-between pb-4 border-b border-neutral-200">
-                <div className="flex items-center gap-2.5">
-                  <div className="h-9 w-9 rounded-xl bg-[#F37021] text-white flex items-center justify-center shadow-xs shrink-0">
-                    <Car className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <h4 className="text-base sm:text-lg font-black text-neutral-900 tracking-tight">
-                      {t('vanInfo.title', 'Vehicle & Driver Specifications')}
-                    </h4>
-                    <p className="text-xs text-neutral-500 font-medium">
-                      {t('vanInfo.cleanliness', 'Daily hospital-grade UV & cabin surface sanitization')}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-extrabold uppercase tracking-wider bg-orange-100 text-orange-900 border border-orange-300 px-3 py-1 rounded-full">
-                    <ShieldCheck className="h-3.5 w-3.5 text-[#F37021]" />
-                    {t('vanInfo.badge', 'Official NGO Fleet')}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setIsVehicleModalOpen(false)}
-                    className="h-9 w-9 rounded-full flex items-center justify-center text-neutral-400 hover:text-neutral-900 hover:bg-neutral-100 transition-colors tap-target"
-                    aria-label="Close vehicle details"
-                  >
-                    <X className="h-5 w-5" />
-                  </button>
-                </div>
-              </div>
-
-              {/* 2-Column Responsive Card: Van Details (Left) & Driver Details (Right) */}
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
-                {/* 1. VAN CARD (7 Cols) - 100% DB Driven */}
-                <div className="md:col-span-7 rounded-2xl border border-neutral-200/90 bg-neutral-50/60 p-4 sm:p-5 shadow-xs space-y-4 flex flex-col justify-between">
-                  <div>
-                    {/* Van Photo */}
-                    <div className="relative w-full h-48 sm:h-52 rounded-2xl overflow-hidden bg-neutral-100 border border-neutral-200 shadow-inner group">
-                      <Image
-                        src={activeVehicle.image_url || '/images/toyota-hiace-van.jpg'}
-                        alt={`${activeVehicle.brand} ${activeVehicle.model}`}
-                        fill
-                        sizes="(max-width: 768px) 100vw, 450px"
-                        className="object-cover group-hover:scale-105 transition-transform duration-500"
-                        priority
-                      />
-                      <div className="absolute top-3 left-3 bg-neutral-950/80 backdrop-blur-xs text-white text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg border border-white/20 flex items-center gap-1.5 shadow-sm">
-                        <Accessibility className="h-3.5 w-3.5 text-[#F37021]" />
-                        <span>Hydraulic Lift</span>
-                      </div>
-
-                      <div className="absolute bottom-3 right-3 font-mono text-xs font-black bg-neutral-900 text-white px-3 py-1 rounded-lg border-2 border-amber-400 shadow-md">
-                        {activeVehicle.plate}
-                      </div>
-                    </div>
-
-                    {/* Van Details Header */}
-                    <div className="mt-4 flex flex-wrap items-baseline justify-between gap-2">
-                      <div>
-                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#F37021] block">
-                          {activeVehicle.brand} Mobility Service
-                        </span>
-                        <h5 className="text-base sm:text-lg font-black text-neutral-900 mt-0.5">
-                          {activeVehicle.brand} {activeVehicle.model}
-                        </h5>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[11px] font-bold text-neutral-700 bg-white border border-neutral-200 px-2.5 py-0.5 rounded-full shadow-2xs">
-                          {activeVehicle.color || 'White'}
-                        </span>
-                        <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-md ${
-                          activeVehicle.status === 'active'
-                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                            : activeVehicle.status === 'maintenance'
-                            ? 'bg-amber-100 text-amber-800 border border-amber-300'
-                            : 'bg-neutral-100 text-neutral-700 border border-neutral-300'
-                        }`}>
-                          {activeVehicle.status === 'active' ? (language === 'zh' ? '在勤' : language === 'ms' ? 'Aktif' : 'Active') : activeVehicle.status}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Seating Specs from DB */}
-                    <div className="mt-3 rounded-xl border border-orange-200 bg-orange-50/70 p-3 flex items-start gap-2.5">
-                      <Armchair className="h-4 w-4 text-[#F37021] shrink-0 mt-0.5" />
-                      <div>
-                        <span className="text-[10px] uppercase font-bold text-orange-950 block">
-                          {t('vanInfo.capacityTitle', 'Seating Configuration')}
-                        </span>
-                        <p className="font-semibold text-neutral-900 text-xs mt-0.5">
-                          {activeVehicle.seats || '7 Passengers (Wheelchair + Cabin Seats)'}
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Notes / Special Equipment from DB */}
-                    {activeVehicle.notes && (
-                      <div className="mt-2.5 rounded-xl border border-neutral-200 bg-white p-3 space-y-1 text-xs">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 block">
-                          {language === 'zh' ? '车辆规格与无障碍设备' : language === 'ms' ? 'Spesifikasi & Peralatan' : 'Specifications & Notes'}
-                        </span>
-                        <p className="text-xs text-neutral-800 font-medium">
-                          {activeVehicle.notes}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* 2. DRIVER CARD (5 Cols) - 100% DB Driven from driverProfile */}
-                <div className="md:col-span-5 rounded-2xl border border-neutral-200/90 bg-neutral-50/60 p-4 sm:p-5 shadow-xs flex flex-col justify-between space-y-4">
-                  <div>
-                    {/* Driver Portrait & Bio Header */}
-                    <div className="flex items-center gap-3.5">
-                      <div className="relative h-18 w-18 sm:h-20 sm:w-20 rounded-2xl overflow-hidden border-2 border-orange-400 shadow-md shrink-0 bg-neutral-200">
-                        <Image
-                          src={driverProfile?.avatar_url || '/images/driver-johan.jpg'}
-                          alt={driverProfile?.full_name || 'Driver'}
-                          fill
-                          sizes="80px"
-                          className="object-cover"
-                        />
-                        <div className="absolute bottom-1 right-1 bg-emerald-600 text-white rounded-full p-0.5 shadow-xs">
-                          <CheckCircle2 className="h-3 w-3 stroke-[3]" />
-                        </div>
-                      </div>
-
-                      <div className="min-w-0 flex-1">
-                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full inline-block mb-1">
-                          {language === 'zh' ? '认证专职司机' : language === 'ms' ? 'Pemandu Diperakui' : 'Verified Operator'}
-                        </span>
-                        <h5 className="text-base font-black text-neutral-900 leading-tight truncate">
-                          {driverProfile?.full_name || 'Johan bin Ariffin'}
-                        </h5>
-                        <p className="text-[11px] text-neutral-500 font-medium mt-0.5">
-                          {t('vanInfo.driverTitle', 'Dedicated NGO Assisted Transit Driver')}
-                        </p>
-                        
-                        {/* Rating Stars from real user feedback */}
-                        <div className="flex items-center gap-1 text-amber-500 mt-1">
-                          {[1, 2, 3, 4, 5].map((s) => (
-                            <Star 
-                              key={s} 
-                              className={`h-3 w-3 ${s <= driverRating.stars ? 'fill-amber-400 text-amber-500' : 'text-neutral-300'}`} 
-                            />
-                          ))}
-                          <span className="text-[11px] font-black text-neutral-800 ml-1 font-mono">{driverRating.display}</span>
-                          <span className="text-[10px] text-neutral-400 font-medium">
-                            ({driverRating.count > 0 ? `${driverRating.count} reviews` : 'Initial 5.0'})
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Driver Profile Specs from DB */}
-                    <div className="mt-4 space-y-2 text-xs">
-                      <div className="rounded-xl bg-orange-50/70 border border-orange-200 p-2.5">
-                        <span className="text-[10px] font-bold text-orange-950 uppercase tracking-wider block">
-                          {language === 'zh' ? '资质履历' : language === 'ms' ? 'Pengalaman' : 'Experience'}
-                        </span>
-                        <p className="text-xs font-black text-orange-900 mt-0.5">
-                          {t('vanInfo.experience', '8 Years Certified Accessible Transit Experience')}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Direct Driver Contact Action Buttons from DB */}
-                  <div className="pt-3 border-t border-neutral-200/80 space-y-2">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 block text-center">
-                      {t('vanInfo.contact', 'Contact Driver')} ({driverProfile?.full_name?.split(' ')[0] || 'Johan'})
-                    </span>
-                    <div className="grid grid-cols-2 gap-2">
-                      <a
-                        href={`tel:${driverProfile?.phone || '+60193827104'}`}
-                        className="h-10 rounded-xl border border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-900 font-extrabold text-xs flex items-center justify-center gap-1.5 tap-target shadow-xs transition-all active:scale-95"
-                      >
-                        <Phone className="h-3.5 w-3.5 text-emerald-600" />
-                        <span>{t('vanInfo.call', 'Call')}</span>
-                      </a>
-
-                      <a
-                        href={`https://wa.me/${(driverProfile?.phone || '60193827104').replace(/[^0-9]/g, '')}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="h-10 rounded-xl border border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-900 font-extrabold text-xs flex items-center justify-center gap-1.5 tap-target shadow-xs transition-all active:scale-95"
-                      >
-                        <MessageSquare className="h-3.5 w-3.5 text-emerald-600" />
-                        <span>{t('vanInfo.whatsapp', 'WhatsApp')}</span>
-                      </a>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Modal Footer */}
-              <div className="pt-2 flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => setIsVehicleModalOpen(false)}
-                  className="px-5 py-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white font-extrabold text-xs transition-all tap-target shadow-xs"
-                >
-                  {t('common.close', 'Close')}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {selectedDayObj.isHoliday ? (
-          <div className="rounded-2xl bg-[#8B1E24] text-white p-8 text-center space-y-2 shadow-inner">
-            <h4 className="text-lg font-black tracking-wide">{selectedDayObj.holidayReason}</h4>
-            <p className="text-xs text-red-200 font-medium">
-              {t('timetable.closedOnHoliday', 'Van transit service is closed on this public holiday. Please choose another date above.')}
+        {hasSelectedDate && (
+          selectedDayObj.isHoliday ? (
+            <p role="status" className="rounded-xl bg-rose-50 p-4 font-semibold text-rose-950">
+              {selectedDayObj.holidayReason || t('timetable.closedOnHoliday', 'Van transit service is closed on this public holiday. Please choose another date above.')}
             </p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
-            {TIME_SLOTS_TABLE.map((slot) => {
-              const { status } = getSlotStatus(selectedDayObj, slot);
-              const isAvailable = status === 'available';
-
-              return (
-                <button
-                  key={slot}
-                  type="button"
-                  disabled={!isAvailable}
-                  onClick={() => handleCellClick(selectedDayObj, slot, status)}
-                  className={`h-16 px-4 rounded-2xl border-2 transition-all flex items-center justify-between tap-target ${
-                    isAvailable
-                      ? 'bg-white border-neutral-200 hover:border-[#F37021] hover:shadow-md cursor-pointer'
-                      : status === 'booked'
-                      ? 'bg-[#00c0f0] border-[#00c0f0] text-neutral-950 font-bold cursor-not-allowed opacity-90'
-                      : status === 'pending'
-                      ? 'bg-yellow-400 border-yellow-400 text-yellow-950 font-bold'
-                      : 'bg-neutral-100 border-neutral-200 text-neutral-400 cursor-not-allowed'
-                  }`}
-                >
-                  <span className={`font-mono text-xs font-black ${isAvailable ? 'text-neutral-900' : 'text-inherit'}`}>
-                    {slot}
-                  </span>
-
-                  {status === 'booked' && (
-                    <span className="text-[10px] uppercase font-black bg-neutral-900 text-white px-2 py-0.5 rounded">
-                      {t('timetable.legendBooked', 'Booked')}
-                    </span>
-                  )}
-
-                  {status === 'pending' && (
-                    <span className="text-[10px] uppercase font-black bg-yellow-900 text-white px-2 py-0.5 rounded">
-                      {t('timetable.legendPending', 'Pending')}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+          ) : canBookSelectedDate && children(selectedIsoDate, selectedDayObj.dateStr, setFormProgress)
         )}
-
-        {/* Legend */}
-        <div className="flex items-center gap-6 pt-3 border-t border-neutral-100 text-xs font-bold text-neutral-600">
-          <div className="flex items-center gap-2">
-            <span className="inline-block h-3.5 w-3.5 rounded-md border-2 border-neutral-300 bg-white" />
-            <span>{t('timetable.legendAvailable', 'Available')}</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="inline-block h-3.5 w-3.5 rounded-md bg-[#00c0f0]" />
-            <span>{t('timetable.legendBooked', 'Booked')}</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="inline-block h-3.5 w-3.5 rounded-md bg-yellow-400" />
-            <span>{t('timetable.legendPending', 'Pending')}</span>
-          </div>
-        </div>
       </div>
     </div>
   );

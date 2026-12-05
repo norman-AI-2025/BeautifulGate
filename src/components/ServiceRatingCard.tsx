@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Star, CheckCircle, Send, Heart } from 'lucide-react';
+import { Star, Check, Send } from 'lucide-react';
 import { TransitBooking } from '@/types';
 import { useApp } from '@/context/AppContext';
 import { useLanguage } from '@/context/LanguageContext';
@@ -39,53 +39,38 @@ export const ServiceRatingCard: React.FC<ServiceRatingCardProps> = ({ booking })
   };
 
   if (submitted) {
+    const savedRating = booking.rating || rating;
+
     return (
-      <div className="rounded-2xl border-2 border-emerald-200 bg-emerald-50/70 p-5 text-center">
-        <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-emerald-600 text-white shadow-xs">
-          <CheckCircle className="h-5 w-5" />
+      <div role="status" className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 rounded-2xl border border-neutral-200 bg-white p-4 shadow-xs">
+        <div className="flex items-center gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700">
+            <Check className="size-5" strokeWidth={2.5} aria-hidden="true" />
+          </span>
+          <p className="text-sm font-semibold leading-snug text-neutral-900">
+            {t('rating.thankYou', 'Thank you for your feedback!')}
+          </p>
         </div>
-        <h4 className="text-sm font-bold text-emerald-950 mt-2">
-          {t('rating.thankYou', 'Thank you for your feedback!')}
-        </h4>
-        <div className="flex items-center justify-center gap-1 my-1.5">
-          {[1, 2, 3, 4, 5].map((star) => (
-            <Star
-              key={star}
-              className={`h-4 w-4 ${
-                star <= (booking.rating || rating)
-                  ? 'fill-amber-400 text-amber-500'
-                  : 'text-neutral-300'
-              }`}
-            />
-          ))}
+        <div className="flex items-center gap-2.5 rounded-xl bg-amber-50 px-3 py-2">
+          <div className="flex items-center gap-1" aria-hidden="true">
+            {[1, 2, 3, 4, 5].map(star => (
+              <Star
+                key={star}
+                className={`size-3.5 ${star <= savedRating ? 'fill-amber-500 text-amber-600' : 'text-amber-800/35'}`}
+              />
+            ))}
+          </div>
+          <span className="text-xs font-semibold tabular-nums text-amber-950">{savedRating} / 5</span>
         </div>
-        <p className="text-xs text-emerald-800 font-medium">
-          {t('rating.thankYouDetail', 'Your rating of Driver Johan has been recorded and submitted to Beautiful Gate Seremban administration.')}
-        </p>
       </div>
     );
   }
 
   return (
     <div className="rounded-2xl border-2 border-amber-200 bg-gradient-to-br from-amber-50/90 to-orange-50/50 p-5 shadow-xs">
-      <div className="flex items-center justify-between pb-3 border-b border-amber-200/80">
-        <div className="flex items-center gap-2">
-          <div className="h-7 w-7 rounded-full bg-amber-500 text-white flex items-center justify-center shadow-xs">
-            <Heart className="h-3.5 w-3.5 fill-white" />
-          </div>
-          <div>
-            <h4 className="text-sm font-bold text-neutral-900 leading-tight">
-              {t('rating.serviceTitle', 'Rate Your Completed Transit Service')}
-            </h4>
-            <p className="text-[11px] text-neutral-600 font-medium">
-              {t('rating.driverLabel', 'Driver')}: {booking.assigned_driver || 'Assigned Driver'} · {booking.assigned_vehicle?.plate || 'NDC 9751'}
-            </p>
-          </div>
-        </div>
-        <span className="text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full border border-amber-300">
-          {t('rating.beneficiaryReview', 'Beneficiary Review')}
-        </span>
-      </div>
+      <h4 className="text-sm font-semibold text-neutral-950">
+        {t('rating.serviceTitle', 'Rate Your Completed Transit Service')}
+      </h4>
 
       <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
         {/* Star Rating Selector */}
@@ -144,7 +129,7 @@ export const ServiceRatingCard: React.FC<ServiceRatingCardProps> = ({ booking })
           rows={2}
           value={comment}
           onChange={(e) => setComment(e.target.value)}
-          placeholder={t('rating.commentPlaceholder', 'Share your appreciation or feedback for Driver Johan and vehicle care...')}
+          placeholder={t('rating.commentPlaceholder', 'Share feedback about your trip…')}
           className="w-full text-xs rounded-xl border border-amber-300 bg-white p-3 focus:outline-none focus:ring-2 focus:ring-amber-500 text-neutral-900 placeholder:text-neutral-400"
         />
 

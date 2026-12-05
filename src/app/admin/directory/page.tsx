@@ -3,8 +3,10 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '@/context/AppContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
 import { 
   Users, 
+  ChevronDown,
   Car, 
   Calendar, 
   Search, 
@@ -138,7 +140,8 @@ export default function AdminDirectoryPage() {
         p.ic_or_oku_number.toLowerCase().includes(q) ||
         p.email.toLowerCase().includes(q) ||
         p.phone.toLowerCase().includes(q) ||
-        (p.address && p.address.toLowerCase().includes(q))
+        (p.address && p.address.toLowerCase().includes(q)) ||
+        (p.pickup_address && p.pickup_address.toLowerCase().includes(q))
       );
     });
   }, [profiles, directoryRoleFilter, directorySearchQuery]);
@@ -168,23 +171,16 @@ export default function AdminDirectoryPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6 [&_table>thead]:bg-stone-100 [&_table>tbody>tr]:transition-colors [&_table>tbody>tr:hover]:bg-slate-50/40">
       {/* Page Header */}
-      <div>
-        <h1 className="text-2xl sm:text-3xl font-black text-neutral-900 tracking-tight">
-          {t('admin.directoryTitle', 'User Directory & Driver Management')}
-        </h1>
-        <p className="text-sm text-neutral-500 font-medium mt-0.5">
-          {t('admin.directorySubtitle', 'Oversee foundation community profiles, fleet vehicles, and staff operations')}
-        </p>
-      </div>
+      <AdminPageHeader icon={Users} title={t('admin.directoryTitle', 'User Directory & Driver Management')} description={t('admin.directorySubtitle', 'Oversee foundation community profiles, fleet vehicles, and staff operations')} />
 
       {/* Fleet Asset Card */}
-      <div className="rounded-2xl border border-neutral-200/90 bg-white p-5 sm:p-6 shadow-xs">
+      <section className="rounded-3xl border border-neutral-200 bg-linear-to-br from-stone-50 to-white p-5 shadow-xs sm:p-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-neutral-100">
           <div className="flex items-center gap-2.5">
-            <div className="h-9 w-9 rounded-xl bg-neutral-900 text-white flex items-center justify-center shadow-xs">
-              <Car className="h-4 w-4 text-[#F37021]" />
+            <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-slate-100 text-slate-800">
+              <Car className="size-5" />
             </div>
             <div>
               <h3 className="text-base font-black text-neutral-900">
@@ -196,13 +192,13 @@ export default function AdminDirectoryPage() {
             </div>
           </div>
           <div className="flex items-center gap-2 self-start sm:self-auto">
-            <span className="font-mono font-black text-xs px-3 py-1 rounded-xl bg-orange-50 text-[#F37021] border border-orange-200 shadow-xs">
+            <span className="font-mono font-black text-xs px-3 py-1 rounded-xl bg-slate-50 text-slate-700 border border-slate-200 shadow-xs">
               {activeVehicle.plate}
             </span>
             <button
               type="button"
               onClick={() => setIsVehicleModalOpen(true)}
-              className="px-3.5 py-1.5 rounded-xl bg-[#F37021] hover:bg-[#D9530F] text-white text-xs font-black flex items-center gap-1.5 shadow-xs transition-all active:scale-95"
+              className="px-3.5 py-1.5 rounded-xl bg-slate-700 hover:bg-slate-700 text-white text-xs font-black flex items-center gap-1.5 shadow-xs transition-all active:scale-95"
             >
               <Edit3 className="h-3.5 w-3.5" />
               <span>{t('admin.editVehicle', 'Edit Vehicle')}</span>
@@ -212,7 +208,7 @@ export default function AdminDirectoryPage() {
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
           {/* Vehicle Image */}
-          <div className="md:col-span-4 relative h-48 w-full rounded-2xl overflow-hidden border border-neutral-200 shadow-xs group bg-neutral-100">
+          <div className="md:col-span-4 relative aspect-video w-full rounded-2xl overflow-hidden border border-neutral-200 group bg-neutral-100">
             <Image
               src={activeVehicle.image_url || '/images/toyota-hiace-van.jpg'}
               alt={`${activeVehicle.brand} ${activeVehicle.model}`}
@@ -280,14 +276,14 @@ export default function AdminDirectoryPage() {
             </div>
           </div>
         </div>
-      </div>
+      </section>
 
       {/* Driver Leave Management Section */}
-      <div className="rounded-2xl border border-neutral-200/90 bg-white p-5 sm:p-6 shadow-xs space-y-4">
+      <div className="space-y-4 rounded-3xl border border-amber-200 bg-white p-5 shadow-xs sm:p-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-neutral-100">
           <div className="flex items-center gap-2.5">
-            <div className="h-9 w-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shadow-xs">
-              <Calendar className="h-4 w-4" />
+            <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-amber-100 text-amber-900">
+              <Calendar className="size-5" />
             </div>
             <div>
               <h3 className="text-base font-black text-neutral-900">
@@ -298,7 +294,7 @@ export default function AdminDirectoryPage() {
               </p>
             </div>
           </div>
-          <span className="text-xs font-bold px-3 py-1 rounded-full bg-neutral-100 text-neutral-700 self-start sm:self-auto font-mono">
+          <span className="self-start rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold tabular-nums text-amber-950 sm:self-auto">
             {driverLeaves.filter(l => l.status === 'pending').length} {t('admin.pendingReview', 'Pending Review')}
           </span>
         </div>
@@ -384,10 +380,10 @@ export default function AdminDirectoryPage() {
           </span>
         </div>
         <div className="rounded-2xl border border-neutral-200/90 bg-white p-4 shadow-xs">
-          <span className="text-[10px] font-bold text-[#F37021] uppercase tracking-wider block">
+          <span className="text-[10px] font-bold text-slate-700 uppercase tracking-wider block">
             {t('admin.totalDrivers', 'Active Drivers')}
           </span>
-          <span className="text-2xl font-black text-[#D9530F] font-mono mt-0.5 block tabular-nums">
+          <span className="text-2xl font-black text-slate-700 font-mono mt-0.5 block tabular-nums">
             {profiles.filter(p => p.role === 'driver').length}
           </span>
         </div>
@@ -411,7 +407,7 @@ export default function AdminDirectoryPage() {
               onClick={() => setDirectoryRoleFilter('all')}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                 directoryRoleFilter === 'all'
-                  ? 'bg-[#F37021] text-white shadow-xs font-black'
+                  ? 'bg-slate-700 text-white shadow-xs font-black'
                   : 'text-neutral-600 hover:text-black'
               }`}
             >
@@ -422,7 +418,7 @@ export default function AdminDirectoryPage() {
               onClick={() => setDirectoryRoleFilter('customer')}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                 directoryRoleFilter === 'customer'
-                  ? 'bg-[#F37021] text-white shadow-xs font-black'
+                  ? 'bg-slate-700 text-white shadow-xs font-black'
                   : 'text-neutral-600 hover:text-black'
               }`}
             >
@@ -433,7 +429,7 @@ export default function AdminDirectoryPage() {
               onClick={() => setDirectoryRoleFilter('driver')}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                 directoryRoleFilter === 'driver'
-                  ? 'bg-[#F37021] text-white shadow-xs font-black'
+                  ? 'bg-slate-700 text-white shadow-xs font-black'
                   : 'text-neutral-600 hover:text-black'
               }`}
             >
@@ -444,7 +440,7 @@ export default function AdminDirectoryPage() {
               onClick={() => setDirectoryRoleFilter('admin')}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                 directoryRoleFilter === 'admin'
-                  ? 'bg-[#F37021] text-white shadow-xs font-black'
+                  ? 'bg-slate-700 text-white shadow-xs font-black'
                   : 'text-neutral-600 hover:text-black'
               }`}
             >
@@ -479,7 +475,7 @@ export default function AdminDirectoryPage() {
               value={directorySearchQuery}
               onChange={(e) => setDirectorySearchQuery(e.target.value)}
               placeholder={t('admin.searchDirectoryPlaceholder', 'Search by name, IC/OKU, phone...')}
-              className="w-full pl-8 pr-8 py-2 rounded-xl bg-neutral-50 border border-neutral-200 text-xs font-medium text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-[#F37021]/30 focus:border-[#F37021]"
+              className="w-full pl-8 pr-8 py-2 rounded-xl bg-neutral-50 border border-neutral-200 text-xs font-medium text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-slate-700/30 focus:border-slate-700"
             />
             <Search className="h-3.5 w-3.5 text-neutral-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             {directorySearchQuery && (
@@ -494,349 +490,311 @@ export default function AdminDirectoryPage() {
           </div>
         </div>
 
-        {/* Profiles Table */}
-        <div className="overflow-x-auto rounded-xl border border-neutral-200">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-neutral-50/80 text-neutral-500 font-bold uppercase tracking-wider text-[10px] border-b border-neutral-200">
-              <tr>
-                <th className="py-3 px-4">{t('admin.tableUser', 'User')}</th>
-                <th className="py-3 px-4">{t('admin.tableRole', 'Role & ID')}</th>
-                <th className="py-3 px-4">{t('admin.tableContact', 'Contact')}</th>
-                <th className="py-3 px-4">{t('admin.tableDetails', 'Details / Assignment')}</th>
-                <th className="py-3 px-4 text-right">{t('admin.tableAction', 'Access & Action')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-neutral-100 bg-white">
-              {filteredProfiles.map((p) => {
-                const isDriver = p.role === 'driver';
-
-                return (
-                  <tr 
-                    key={p.id}
-                    className="hover:bg-neutral-50/80 transition-colors"
-                  >
-                    {/* User Photo & Name */}
-                    <td className="py-3.5 px-4 whitespace-nowrap">
-                      <div className="flex items-center gap-3">
-                        <UserAvatar
-                          src={p.avatar_url}
-                          name={p.full_name}
-                          size={40}
-                          className="rounded-xl border border-neutral-200"
-                        />
-                        <div>
-                          <p className="font-extrabold text-neutral-900 text-sm flex items-center gap-1.5">
-                            <span>{p.full_name}</span>
-                            {p.chinese_name && (
-                              <span className="text-xs font-semibold text-neutral-500">
-                                ({p.chinese_name})
-                              </span>
-                            )}
-                          </p>
-                          <p className="text-[11px] text-neutral-400 font-mono">
-                            {p.id}
-                          </p>
-                        </div>
-                      </div>
-                    </td>
-
+        <div className="divide-y divide-neutral-200 overflow-hidden rounded-2xl border border-neutral-200 bg-white">
+          {filteredProfiles.map((p) => {
+            const isDriver = p.role === 'driver';
+                const viewProfileButton = (
+                  <button type="button" onClick={() => handleViewProfile(p)} className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-neutral-300 px-3 text-xs font-semibold hover:bg-neutral-100">
+                  <Eye className="size-4" aria-hidden="true" />
+                  {t('admin.viewProfile', 'View Profile')}
+                  </button>
+                );
+            return (
+              <details key={p.id} className="group">
+                <summary className="flex min-h-16 cursor-pointer list-none items-center gap-3 px-4 py-3 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-slate-600 group-open:bg-slate-50 [&::-webkit-details-marker]:hidden">
+                  <UserAvatar src={p.avatar_url} name={p.full_name} size={40} className="shrink-0 rounded-xl border border-neutral-200" />
+                  <span className="flex-1 font-semibold text-neutral-900">
+                    {p.full_name}
+                    {p.chinese_name && <span className="ml-2 text-sm font-normal text-neutral-600">{p.chinese_name}</span>}
+                  </span>
+                  <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-neutral-500 motion-safe:transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="grid gap-3 border-t border-neutral-200 bg-slate-50 p-4 sm:grid-cols-2 xl:grid-cols-3">
                     {/* Role & ID */}
-                    <td className="py-3.5 px-4 whitespace-nowrap">
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                            isDriver
-                              ? 'bg-[#F37021] text-white'
-                              : p.role === 'admin'
-                              ? 'bg-purple-100 text-purple-900 border border-purple-300'
+                    <div className="min-w-0 break-words rounded-xl border border-neutral-200 bg-white p-3">
+                    <h3 className="mb-2 text-xs font-semibold text-neutral-600">{t('admin.tableRole', 'Role & ID')}</h3>
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5 flex-wrap">
+                        <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                          isDriver
+                            ? 'bg-slate-700 text-white'
+                            : p.role === 'admin'
+                            ? 'bg-purple-100 text-purple-900 border border-purple-300'
+                            : 'bg-emerald-100 text-emerald-900 border border-emerald-300'
+                        }`}>
+                          {isDriver ? <Car className="h-3 w-3" /> : <User className="h-3 w-3" />}
+                          {p.role === 'customer'
+                            ? t('auth.beneficiaryRole', 'Beneficiary')
+                            : isDriver
+                            ? t('auth.driverStaffRole', 'Driver')
+                            : t('nav.supervisorRole', 'Supervisor')}
+                        </span>
+                        {p.role === 'customer' && (
+                          <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                            p.beneficiary_type === 'daycare'
+                              ? 'bg-blue-100 text-blue-900 border border-blue-300'
+                              : p.beneficiary_type === 'non_resident'
+                              ? 'bg-neutral-100 text-neutral-700 border border-neutral-300'
                               : 'bg-emerald-100 text-emerald-900 border border-emerald-300'
                           }`}>
-                            {isDriver ? <Car className="h-3 w-3" /> : <User className="h-3 w-3" />}
-                            {p.role === 'customer' 
-                              ? t('auth.beneficiaryRole', 'Beneficiary')
-                              : isDriver 
-                              ? t('auth.driverStaffRole', 'Driver')
-                              : t('nav.supervisorRole', 'Supervisor')}
+                            {p.beneficiary_type === 'daycare'
+                              ? t('profile.beneficiaryDaycareBadge', 'Daycare')
+                              : p.beneficiary_type === 'non_resident'
+                              ? t('profile.beneficiaryNonResidentBadge', 'Non-Resident')
+                              : t('profile.beneficiaryResidentBadge', 'Resident')}
                           </span>
-                          {p.role === 'customer' && (
-                            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                              p.beneficiary_type === 'daycare'
-                                ? 'bg-blue-100 text-blue-900 border border-blue-300'
-                                : p.beneficiary_type === 'non_resident'
-                                ? 'bg-neutral-100 text-neutral-700 border border-neutral-300'
-                                : 'bg-emerald-100 text-emerald-900 border border-emerald-300'
-                            }`}>
-                              {p.beneficiary_type === 'daycare' 
-                                ? t('profile.beneficiaryDaycareBadge', 'Daycare')
-                                : p.beneficiary_type === 'non_resident'
-                                ? t('profile.beneficiaryNonResidentBadge', 'Non-Resident')
-                                : t('profile.beneficiaryResidentBadge', 'Resident')}
+                        )}
+                        {(isDriver || p.role === 'admin') && (
+                          p.is_approved === false ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-50 text-amber-900 border border-amber-200">
+                              <Clock className="h-2.5 w-2.5 text-amber-700" />
+                              {t('admin.pendingApprovalBadge', 'Pending Admin Approval')}
                             </span>
-                          )}
-                          {(isDriver || p.role === 'admin') && (
-                            p.is_approved === false ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-50 text-amber-900 border border-amber-200">
-                                <Clock className="h-2.5 w-2.5 text-amber-700" />
-                                {t('admin.pendingApprovalBadge', 'Pending Admin Approval')}
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-900 border border-emerald-200">
-                                <CheckCircle2 className="h-2.5 w-2.5 text-emerald-700" />
-                                {t('admin.approvedBadge', 'Approved')}
-                              </span>
-                            )
-                          )}
-                        </div>
-                        <p className="font-mono text-xs text-neutral-700 font-semibold">
-                          {formatICNumber(p.ic_or_oku_number)}
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-900 border border-emerald-200">
+                              <CheckCircle2 className="h-2.5 w-2.5 text-emerald-700" />
+                              {t('admin.approvedBadge', 'Approved')}
+                            </span>
+                          )
+                        )}
+                      </div>
+                      <p className="font-mono text-xs text-neutral-700 font-semibold">
+                        {formatICNumber(p.ic_or_oku_number)}
+                      </p>
+                      {p.welfare_number && (
+                        <p className="font-mono text-[10px] text-slate-700 font-semibold">
+                          {t('profile.welfareNumber', 'Welfare')}: {p.welfare_number}
                         </p>
-                        {p.welfare_number && (
-                          <p className="font-mono text-[10px] text-orange-700 font-semibold">
-                            {t('profile.welfareNumber', 'Welfare')}: {p.welfare_number}
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Contact */}
+                  <div className="min-w-0 break-words rounded-xl border border-neutral-200 bg-white p-3">
+                    <h3 className="mb-2 text-xs font-semibold text-neutral-600">{t('admin.tableContact', 'Contact')}</h3>
+                    <div className="space-y-0.5 text-xs">
+                      <p className="font-medium text-neutral-800 flex flex-wrap items-center gap-1.5 font-mono">
+                        <Phone className="h-3 w-3 text-neutral-400" />
+                        {formatPhoneNumber(p.phone)}
+                      </p>
+                      <p className="text-neutral-500 font-mono text-[11px] flex flex-wrap items-center gap-1.5">
+                        <Mail className="h-3 w-3 text-neutral-400" />
+                        {p.email}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Details / Assignment */}
+                  <div className="min-w-0 break-words rounded-xl border border-neutral-200 bg-white p-3">
+                    <h3 className="mb-2 text-xs font-semibold text-neutral-600">{t('admin.tableDetails', 'Details / Assignment')}</h3>
+                    {isDriver ? (
+                      <div className="space-y-1 text-xs">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono font-black text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-950 border border-slate-200">
+                            {p.assigned_vehicle_plate || t('common.unassigned', 'Unassigned')}
+                          </span>
+                          <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                            p.driver_status === 'on_leave'
+                              ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                              : p.driver_status === 'standby'
+                              ? 'bg-blue-100 text-blue-900 border border-blue-300'
+                              : 'bg-emerald-100 text-emerald-900 border border-emerald-300'
+                          }`}>
+                            {p.driver_status === 'on_leave'
+                              ? t('admin.onLeaveStatus', 'On Leave')
+                              : p.driver_status === 'standby'
+                              ? t('admin.standbyStatus', 'Standby')
+                              : t('admin.activeStatus', 'Active')}
+                          </span>
+                        </div>
+                        {(() => {
+                          const dRating = getDriverRating(p.full_name);
+                          return (
+                            <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">
+                              <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-500" />
+                              <span>{dRating.display} ★</span>
+                              <span className="text-neutral-400 font-normal">({dRating.count > 0 ? `${dRating.count} reviews` : 'Initial 5.0'})</span>
+                            </div>
+                          );
+                        })()}
+                        <p className="text-[11px] text-neutral-500 font-medium truncate max-w-xs">
+                          {p.driver_license && !p.driver_license.toLowerCase().includes('gdl')
+                            ? p.driver_license
+                            : t('admin.gdlCertified', 'GDL Certified Transit Operator')}
+                        </p>
+                      </div>
+                    ) : p.role === 'customer' ? (
+                      <div className="space-y-1 text-xs">
+                        <div className="flex flex-wrap items-center gap-1.5 flex-wrap">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-neutral-800 bg-neutral-100 px-2 py-0.5 rounded-md">
+                            <Accessibility className="h-3 w-3 text-slate-700" />
+                            {getLocalizedMobility(p.mobility_type)}
+                          </span>
+                          <span className="text-[10px] font-bold text-neutral-500">
+                            {p.beneficiary_type === 'non_resident'
+                              ? t('profile.vanTransitOnly', 'Van Transit Only')
+                              : t('profile.workshopAndTransit', 'Workshop & Transit')}
+                          </span>
+                        </div>
+                        {p.address && (
+                          <p className="text-[11px] text-neutral-500 truncate max-w-xs">
+                            {p.address}
+                          </p>
+                        )}
+                        {p.pickup_address && p.pickup_address !== p.address && (
+                          <p className="text-[11px] text-[#00c0f0] truncate max-w-xs" title={t('profile.pickupAddress', 'Default Pickup Address')}>
+                            {t('profile.pickupAddressShort', 'Pickup')}: {p.pickup_address}
                           </p>
                         )}
                       </div>
-                    </td>
+                    ) : (
+                      <span className="text-neutral-500 text-xs font-medium">
+                        {t('admin.hqOperations', 'Headquarters Operations')}
+                      </span>
+                    )}
+                  </div>
 
-                    {/* Contact */}
-                    <td className="py-3.5 px-4 whitespace-nowrap">
-                      <div className="space-y-0.5 text-xs">
-                        <p className="font-medium text-neutral-800 flex items-center gap-1.5 font-mono">
-                          <Phone className="h-3 w-3 text-neutral-400" />
-                          {formatPhoneNumber(p.phone)}
-                        </p>
-                        <p className="text-neutral-500 font-mono text-[11px] flex items-center gap-1.5">
-                          <Mail className="h-3 w-3 text-neutral-400" />
-                          {p.email}
-                        </p>
-                      </div>
-                    </td>
-
-                    {/* Details / Assignment */}
-                    <td className="py-3.5 px-4">
-                      {isDriver ? (
-                        <div className="space-y-1 text-xs">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-mono font-black text-xs px-2 py-0.5 rounded bg-orange-100 text-orange-950 border border-orange-200">
-                              {p.assigned_vehicle_plate || t('common.unassigned', 'Unassigned')}
-                            </span>
-                            <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
-                              p.driver_status === 'on_leave'
-                                ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                                : p.driver_status === 'standby'
-                                ? 'bg-blue-100 text-blue-900 border border-blue-300'
-                                : 'bg-emerald-100 text-emerald-900 border border-emerald-300'
-                            }`}>
-                              {p.driver_status === 'on_leave' 
-                                ? t('admin.onLeaveStatus', 'On Leave')
-                                : p.driver_status === 'standby'
-                                ? t('admin.standbyStatus', 'Standby')
-                                : t('admin.activeStatus', 'Active')}
-                            </span>
-                          </div>
-                          {(() => {
-                            const dRating = getDriverRating(p.full_name);
-                            return (
-                              <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">
-                                <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-500" />
-                                <span>{dRating.display} ★</span>
-                                <span className="text-neutral-400 font-normal">({dRating.count > 0 ? `${dRating.count} reviews` : 'Initial 5.0'})</span>
-                              </div>
-                            );
-                          })()}
-                          <p className="text-[11px] text-neutral-500 font-medium truncate max-w-xs">
-                            {p.driver_license && !p.driver_license.toLowerCase().includes('gdl')
-                              ? p.driver_license
-                              : t('admin.gdlCertified', 'GDL Certified Transit Operator')}
-                          </p>
-                        </div>
-                      ) : p.role === 'customer' ? (
-                        <div className="space-y-1 text-xs">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-neutral-800 bg-neutral-100 px-2 py-0.5 rounded-md">
-                              <Accessibility className="h-3 w-3 text-[#F37021]" />
-                              {getLocalizedMobility(p.mobility_type)}
-                            </span>
-                            <span className="text-[10px] font-bold text-neutral-500">
-                              {p.beneficiary_type === 'non_resident'
-                                ? t('profile.vanTransitOnly', 'Van Transit Only')
-                                : t('profile.workshopAndTransit', 'Workshop & Transit')}
-                            </span>
-                          </div>
-                          {p.address && (
-                            <p className="text-[11px] text-neutral-500 truncate max-w-xs">
-                              {p.address}
-                            </p>
-                          )}
-                        </div>
-                      ) : (
-                        <span className="text-neutral-500 text-xs font-medium">
-                          {t('admin.hqOperations', 'Headquarters Operations')}
-                        </span>
-                      )}
-                    </td>
-
-                    {/* Action Column */}
-                    <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                      {isDriver ? (
-                        <div className="flex flex-col items-end gap-1.5">
-                          <div className="flex items-center gap-1.5">
-                            {p.is_approved === false ? (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => approveDriverAccount(p.id)}
-                                  className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center gap-1 shadow-xs transition-all active:scale-95"
-                                  title={t('admin.approveStaffDriverTooltip', 'Approve driver for dispatch assignment')}
-                                >
-                                  <Check className="h-3.5 w-3.5" />
-                                  <span>{t('admin.approveStaff', 'Approve Driver')}</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleManageDriver(p)}
-                                  className="px-2.5 py-1.5 rounded-xl border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-700 font-bold text-xs flex items-center gap-1"
-                                >
-                                  <Edit3 className="h-3 w-3" />
-                                  <span>{t('admin.reviewStaff', 'Review')}</span>
-                                </button>
-                              </>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => handleManageDriver(p)}
-                                className="px-3.5 py-1.5 rounded-xl bg-[#F37021] hover:bg-[#D9530F] text-white font-black text-xs flex items-center gap-1.5 shadow-xs transition-all active:scale-95"
-                              >
-                                <Edit3 className="h-3.5 w-3.5" />
-                                <span>{t('admin.manageDriver', 'Manage Driver')}</span>
-                              </button>
-                            )}
-
-                            {p.id !== currentUser?.id && (
-                              <button
-                                type="button"
-                                onClick={() => setProfileToDelete(p)}
-                                className="p-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-600 transition-all shadow-xs"
-                                title={t('admin.deleteDriverTitle', 'Delete Driver Account')}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                          </div>
-                          <span className="text-[9px] font-bold text-orange-700 bg-orange-50 px-1.5 py-0.2 rounded">
-                            {t('admin.manageableBadge', 'Administrator Managed')}
-                          </span>
-                        </div>
-                      ) : p.role === 'admin' ? (
-                        <div className="flex flex-col items-end gap-1.5">
-                          <div className="flex items-center gap-1.5">
-                            {p.is_approved === false && (
+                  {/* Action Column */}
+                  <div className="min-w-0 break-words sm:col-span-2 xl:col-span-3 rounded-xl border border-neutral-200 bg-white p-3">
+                    <h3 className="mb-2 text-xs font-semibold text-neutral-600">{t('admin.tableAction', 'Access & Action')}</h3>
+                    {isDriver ? (
+                      <div className="flex flex-col items-start gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {viewProfileButton}
+                          {p.is_approved === false ? (
+                            <>
                               <button
                                 type="button"
                                 onClick={() => approveDriverAccount(p.id)}
                                 className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center gap-1 shadow-xs transition-all active:scale-95"
+                                title={t('admin.approveStaffDriverTooltip', 'Approve driver for dispatch assignment')}
                               >
                                 <Check className="h-3.5 w-3.5" />
-                                <span>{t('admin.approveSupervisor', 'Approve Admin')}</span>
+                                <span>{t('admin.approveStaff', 'Approve Driver')}</span>
                               </button>
-                            )}
-                            {(p.id === currentUser?.id || p.email === currentUser?.email || currentUser?.role === 'admin') ? (
                               <button
                                 type="button"
-                                onClick={() => {
-                                  setSelectedProfileForModal(p);
-                                  setProfileModalMode('edit_self');
-                                  setIsProfileModalOpen(true);
-                                }}
-                                className="px-3 py-1.5 rounded-xl bg-orange-50 hover:bg-[#F37021] text-[#F37021] hover:text-white border border-orange-200 font-bold text-xs flex items-center gap-1.5 shadow-xs transition-all active:scale-95"
+                                onClick={() => handleManageDriver(p)}
+                                className="px-2.5 py-1.5 rounded-xl border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-700 font-bold text-xs flex items-center gap-1"
                               >
-                                <User className="h-3.5 w-3.5" />
-                                <span>{t('profile.edit', 'Edit Profile')}</span>
+                                <Edit3 className="h-3 w-3" />
+                                <span>{t('admin.reviewStaff', 'Review')}</span>
                               </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => handleViewProfile(p)}
-                                className="px-3 py-1.5 rounded-xl border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-700 font-bold text-xs flex items-center gap-1.5 shadow-xs transition-all active:scale-95"
-                              >
-                                <Eye className="h-3.5 w-3.5 text-neutral-500" />
-                                <span>{t('admin.viewProfile', 'View Profile')}</span>
-                              </button>
-                            )}
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleManageDriver(p)}
+                              className="px-3.5 py-1.5 rounded-xl bg-slate-700 hover:bg-slate-700 text-white font-black text-xs flex flex-wrap items-center gap-1.5 shadow-xs transition-all active:scale-95"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                              <span>{t('admin.manageDriver', 'Manage Driver')}</span>
+                            </button>
+                          )}
 
-                            {p.id !== currentUser?.id && (
-                              <button
-                                type="button"
-                                onClick={() => setProfileToDelete(p)}
-                                className="p-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-600 transition-all shadow-xs"
-                                title={t('admin.deleteAccount', 'Delete Account')}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                          </div>
+                          {p.id !== currentUser?.id && (
+                            <button
+                              type="button"
+                              onClick={() => setProfileToDelete(p)}
+                              className="p-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-600 transition-all shadow-xs"
+                              title={t('admin.deleteDriverTitle', 'Delete Driver Account')}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </div>
-                      ) : (
-                        <div className="flex flex-col items-end gap-1">
-                          <div className="flex items-center gap-1.5">
-                            {(p.id === currentUser?.id || p.email === currentUser?.email || currentUser?.role === 'admin') ? (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedProfileForModal(p);
-                                  setProfileModalMode('edit_self');
-                                  setIsProfileModalOpen(true);
-                                }}
-                                className="px-3 py-1.5 rounded-xl bg-orange-50 hover:bg-[#F37021] text-[#F37021] hover:text-white border border-orange-200 font-bold text-xs flex items-center gap-1.5 shadow-xs transition-all active:scale-95"
-                              >
-                                <User className="h-3.5 w-3.5" />
-                                <span>{t('profile.edit', 'Edit Profile')}</span>
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => handleViewProfile(p)}
-                                className="px-3 py-1.5 rounded-xl border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-700 font-bold text-xs flex items-center gap-1.5 shadow-xs transition-all active:scale-95"
-                              >
-                                <Eye className="h-3.5 w-3.5 text-neutral-500" />
-                                <span>{t('admin.viewProfile', 'View Profile')}</span>
-                              </button>
-                            )}
+                        <span className="text-[9px] font-bold text-slate-700 bg-slate-50 px-1.5 py-0.2 rounded">
+                          {t('admin.manageableBadge', 'Administrator Managed')}
+                        </span>
+                      </div>
+                    ) : p.role === 'admin' ? (
+                      <div className="flex flex-col items-start gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {viewProfileButton}
+                          {p.is_approved === false && (
+                            <button
+                              type="button"
+                              onClick={() => approveDriverAccount(p.id)}
+                              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center gap-1 shadow-xs transition-all active:scale-95"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                              <span>{t('admin.approveSupervisor', 'Approve Admin')}</span>
+                            </button>
+                          )}
+                          {(p.id === currentUser?.id || p.email === currentUser?.email || currentUser?.role === 'admin') ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedProfileForModal(p);
+                                setProfileModalMode('edit_self');
+                                setIsProfileModalOpen(true);
+                              }}
+                              className="px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-700 text-slate-700 hover:text-white border border-slate-200 font-bold text-xs flex flex-wrap items-center gap-1.5 shadow-xs transition-all active:scale-95"
+                            >
+                              <User className="h-3.5 w-3.5" />
+                              <span>{t('profile.edit', 'Edit Profile')}</span>
+                            </button>
+                          ) : null}
 
-                            {p.id !== currentUser?.id && (
-                              <button
-                                type="button"
-                                onClick={() => setProfileToDelete(p)}
-                                className="p-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-600 transition-all shadow-xs"
-                                title={t('admin.deleteUserTitle', 'Delete User Account')}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                          </div>
-                          <span className="text-[9px] font-medium text-neutral-400 flex items-center gap-0.5">
-                            <Lock className="h-2.5 w-2.5" />
-                            {t('admin.readOnlyBadge', 'Read-Only · User Managed')}
-                          </span>
+                          {p.id !== currentUser?.id && (
+                            <button
+                              type="button"
+                              onClick={() => setProfileToDelete(p)}
+                              className="p-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-600 transition-all shadow-xs"
+                              title={t('admin.deleteAccount', 'Delete Account')}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </div>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
+                      </div>
+                    ) : (
+                      <div className="flex flex-col items-start gap-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {viewProfileButton}
+                          {(p.id === currentUser?.id || p.email === currentUser?.email || currentUser?.role === 'admin') ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedProfileForModal(p);
+                                setProfileModalMode('edit_self');
+                                setIsProfileModalOpen(true);
+                              }}
+                              className="px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-700 text-slate-700 hover:text-white border border-slate-200 font-bold text-xs flex flex-wrap items-center gap-1.5 shadow-xs transition-all active:scale-95"
+                            >
+                              <User className="h-3.5 w-3.5" />
+                              <span>{t('profile.edit', 'Edit Profile')}</span>
+                            </button>
+                          ) : null}
 
-              {filteredProfiles.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="py-12 text-center text-neutral-400">
-                    <Users className="mx-auto h-8 w-8 text-neutral-300 mb-2" />
-                    <p className="text-sm font-bold text-neutral-700">
-                      {t('admin.noProfilesFound', 'No user profiles found matching your search.')}
-                    </p>
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+                          {p.id !== currentUser?.id && (
+                            <button
+                              type="button"
+                              onClick={() => setProfileToDelete(p)}
+                              className="p-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-600 transition-all shadow-xs"
+                              title={t('admin.deleteUserTitle', 'Delete User Account')}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                        <span className="text-[9px] font-medium text-neutral-400 flex items-center gap-0.5">
+                          <Lock className="h-2.5 w-2.5" />
+                          {t('admin.readOnlyBadge', 'Read-Only · User Managed')}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </details>
+            );
+          })}
+
+          {filteredProfiles.length === 0 && (
+            <p className="px-4 py-12 text-center text-sm font-semibold text-neutral-700">
+              {t('admin.noProfilesFound', 'No user profiles found matching your search.')}
+            </p>
+          )}
         </div>
       </div>
 

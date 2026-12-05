@@ -1,22 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
-import { 
-  X, 
-  HeartHandshake, 
-  Banknote, 
-  QrCode, 
-  CheckCircle2, 
-  ShieldCheck, 
-  Copy, 
-  Check, 
-  Car, 
-  User, 
-  Sparkles,
-  ArrowRight
-} from 'lucide-react';
-import { TransitBooking } from '@/types';
+import { Banknote, CircleCheck, Download, HeartHandshake, QrCode, X } from 'lucide-react';
+import type { TransitBooking } from '@/types';
 import { useApp } from '@/context/AppContext';
 import { useLanguage } from '@/context/LanguageContext';
 
@@ -25,332 +12,165 @@ interface TransitDonationModalProps {
   onClose: () => void;
 }
 
-export const TransitDonationModal: React.FC<TransitDonationModalProps> = ({ booking, onClose }) => {
+const PRESETS = [5, 10, 20, 50];
+const selectionClass = 'min-h-12 rounded-xl border border-neutral-200 bg-white px-3 text-sm font-semibold text-neutral-800 hover:border-orange-300 hover:bg-orange-50/40 aria-pressed:border-orange-500 aria-pressed:bg-orange-50 aria-pressed:text-orange-950';
+
+function formatPaymentTime(timestamp: string) {
+  return new Date(timestamp).toLocaleString('en-MY', { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+function downloadReceipt(amount: number, timestamp: string, method: 'cash' | 'qr') {
+  const lines = [
+    'Beautiful Gate Seremban Foundation',
+    'Payment Successful',
+    `Amount: RM ${amount.toFixed(2)}`,
+    `Time: ${formatPaymentTime(timestamp)}`,
+    `Payment method: ${method === 'cash' ? 'Cash to Driver' : 'DuitNow / Online QR'}`,
+  ];
+  const escapePdfText = (value: string) => value.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+  const stream = `BT\n/F1 16 Tf\n72 720 Td\n(${escapePdfText(lines[0])}) Tj\n/F1 13 Tf\n0 -32 Td\n(${escapePdfText(lines[1])}) Tj\n/F1 11 Tf\n0 -36 Td\n(${escapePdfText(lines[2])}) Tj\n0 -20 Td\n(${escapePdfText(lines[3])}) Tj\n0 -20 Td\n(${escapePdfText(lines[4])}) Tj\nET`;
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    `<< /Length ${new TextEncoder().encode(stream).length} >>\nstream\n${stream}\nendstream`,
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets = [0];
+  objects.forEach((object, index) => { offsets[index + 1] = pdf.length; pdf += `${index + 1} 0 obj\n${object}\nendobj\n`; });
+  const xrefOffset = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.slice(1).map(offset => `${String(offset).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
+  const url = URL.createObjectURL(new Blob([pdf], { type: 'application/pdf' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'beautiful-gate-payment-receipt.pdf';
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function TransitDonationModal({ booking, onClose }: TransitDonationModalProps) {
   const { recordDonation } = useApp();
   const { t } = useLanguage();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [preset, setPreset] = useState<number | null>(booking.donation?.amount ?? 10);
+  const [customValue, setCustomValue] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'qr'>(booking.donation?.method ?? 'cash');
+  const [isSuccess, setIsSuccess] = useState(Boolean(booking.donation));
+  const [confirmedAt, setConfirmedAt] = useState(booking.donation?.timestamp ?? new Date().toISOString());
 
-  const existingDonation = booking.donation;
-  const [selectedAmount, setSelectedAmount] = useState<number>(existingDonation?.amount || 10);
-  const [isCustom, setIsCustom] = useState<boolean>(false);
-  const [customValue, setCustomValue] = useState<string>('');
-  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'qr'>(existingDonation?.method || 'cash');
-  const [isSuccess, setIsSuccess] = useState<boolean>(Boolean(existingDonation));
-  const [copiedRef, setCopiedRef] = useState<boolean>(false);
+  const amount = preset ?? Number(customValue);
+  const validAmount = Number.isFinite(amount) && amount > 0;
 
-  const referenceCode = `BG-TR-${booking.id.slice(0, 8).toUpperCase()}`;
-
-  const handleSelectPreset = (amount: number) => {
-    setSelectedAmount(amount);
-    setIsCustom(false);
-  };
-
-  const handleCustomChange = (val: string) => {
-    setCustomValue(val);
-    const num = parseFloat(val);
-    if (!isNaN(num) && num > 0) {
-      setSelectedAmount(num);
-    }
-  };
-
-  const handleConfirmDonation = () => {
-    if (selectedAmount <= 0) return;
-    recordDonation(booking.id, selectedAmount, paymentMethod);
-    setIsSuccess(true);
-  };
-
-  const handleCopyReference = () => {
-    navigator.clipboard.writeText(referenceCode);
-    setCopiedRef(true);
-    setTimeout(() => setCopiedRef(false), 2000);
-  };
+  useEffect(() => {
+    const modal = dialog.current;
+    modal?.showModal();
+    return () => modal?.close();
+  }, []);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-xs overflow-y-auto animate-in fade-in-50 duration-200">
-      <div className="relative w-full max-w-lg rounded-2xl bg-white border border-neutral-200 shadow-xl overflow-hidden my-6">
-        {/* Top Header */}
-        <div className="bg-neutral-900 text-white p-5 sm:p-6 relative border-b border-neutral-800">
-          <button
-            onClick={onClose}
-            className="absolute top-4 right-4 flex h-8 w-8 items-center justify-center rounded-full bg-white/10 hover:bg-white/20 text-neutral-300 hover:text-white transition-colors tap-target"
-            aria-label="Close"
-          >
-            <X className="h-4 w-4" />
+    <dialog
+      ref={dialog}
+      aria-labelledby="transit-donation-title"
+      onCancel={event => { event.preventDefault(); onClose(); }}
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-3xl border border-neutral-200 bg-white text-neutral-950 shadow-xl backdrop:bg-neutral-950/45"
+    >
+      <div className="flex items-center gap-3 border-b border-orange-100 bg-linear-to-br from-orange-50 via-amber-50/60 to-white px-4 py-3 sm:px-5">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-orange-100 text-orange-800">
+          <HeartHandshake className="size-5" aria-hidden="true" />
+        </span>
+        <h2 id="transit-donation-title" className="flex-1 text-lg font-bold tracking-tight">
+          {t('donation.title', 'Voluntary Transit Donation')}
+        </h2>
+        <button type="button" onClick={onClose} aria-label={t('donation.close', 'Close')} className="grid size-11 shrink-0 place-items-center rounded-full text-neutral-700 hover:bg-orange-100">
+          <X className="size-5" aria-hidden="true" />
+        </button>
+      </div>
+
+      {isSuccess ? (
+        <div className="space-y-4 p-4 sm:p-5">
+          <div role="status" className="rounded-2xl bg-emerald-50 px-4 py-6 text-center">
+            <span className="mx-auto grid size-20 place-items-center rounded-full border-0 bg-emerald-500 text-white shadow-lg shadow-emerald-200 ring-0">
+              <CircleCheck className="size-12" strokeWidth={2.5} aria-hidden="true" />
+            </span>
+            <h3 className="mt-4 text-2xl font-bold tracking-tight">{t('donation.paymentSuccessful', 'Payment Successful')}</h3>
+          </div>
+          <div className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm">
+            <dl className="divide-y divide-neutral-100 text-sm">
+              <div className="flex items-center justify-between gap-4 py-3 first:pt-0"><dt className="text-neutral-500">{t('donation.amount', 'Amount')}</dt><dd className="text-lg font-bold tabular-nums">RM {amount.toFixed(2)}</dd></div>
+              <div className="flex items-center justify-between gap-4 py-3"><dt className="text-neutral-500">{t('donation.time', 'Time')}</dt><dd className="text-right font-medium">{formatPaymentTime(confirmedAt)}</dd></div>
+              <div className="flex items-center justify-between gap-4 py-3 last:pb-0"><dt className="text-neutral-500">{t('donation.paymentMethod', 'Payment Method')}</dt><dd className="font-medium">{paymentMethod === 'cash' ? t('donation.cashShort', 'Cash to Driver') : t('donation.qrShort', 'DuitNow / Online QR')}</dd></div>
+            </dl>
+          </div>
+          <button type="button" onClick={() => downloadReceipt(amount, confirmedAt, paymentMethod)} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-neutral-200 bg-neutral-50 px-4 text-sm font-semibold hover:bg-neutral-100">
+            <Download className="size-4" aria-hidden="true" />
+            {t('donation.downloadReceipt', 'Download PDF Receipt')}
           </button>
-
-          <div className="flex items-center gap-2 mb-2">
-            <div className="h-7 w-7 rounded-lg bg-[#F37021] text-white flex items-center justify-center shadow-xs">
-              <HeartHandshake className="h-4 w-4" />
-            </div>
-            <span className="font-bold text-xs tracking-wider uppercase text-orange-200">
-              Beautiful Gate Seremban Foundation
-            </span>
-          </div>
-
-          <h3 className="text-xl sm:text-2xl font-black tracking-tight text-white">
-            {t('donation.title', 'Voluntary Transit Donation')}
-          </h3>
-          <p className="text-xs text-orange-200/90 font-medium mt-1 leading-relaxed">
-            {t('donation.subtitle', 'Help Beautiful Gate Seremban Foundation subsidize fuel, vehicle upkeep & accessible hospital runs for disabled beneficiaries.')}
-          </p>
-
-          {/* Booking Context Pill */}
-          <div className="mt-4 pt-3 border-t border-white/10 flex flex-wrap items-center justify-between text-xs text-neutral-300 font-mono gap-2">
-            <span className="truncate max-w-[240px]">
-              {booking.hospital_name}
-            </span>
-            <span className="text-[#F37021] font-bold">
-              {booking.date || 'Today'} · {booking.appointment_time}
-            </span>
-          </div>
         </div>
+      ) : (
+        <form
+          className="space-y-5 p-4 sm:p-5"
+          onSubmit={event => {
+            event.preventDefault();
+            if (!validAmount) return;
+            recordDonation(booking.id, amount, paymentMethod);
+            setConfirmedAt(new Date().toISOString());
+            setIsSuccess(true);
+          }}
+        >
+          <fieldset>
+            <legend className="font-semibold">{t('donation.selectAmount', 'Select Donation Amount')}</legend>
+            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {PRESETS.map(value => (
+                <button key={value} type="button" aria-pressed={value === preset} className={selectionClass} onClick={() => { setPreset(value); setCustomValue(''); }}>
+                  RM {value}
+                </button>
+              ))}
+            </div>
+            <input
+              type="number"
+              min="0.01"
+              step="0.01"
+              value={customValue}
+              onChange={event => { setPreset(null); setCustomValue(event.target.value); }}
+              aria-label={t('donation.customAmount', 'Custom Amount (RM)')}
+              placeholder={t('donation.customAmount', 'Custom Amount (RM)')}
+              className="mt-2 min-h-11 w-full rounded-xl border border-neutral-200 px-3 text-sm focus:border-orange-600 focus:outline-orange-600"
+            />
+          </fieldset>
 
-        {/* Content Body */}
-        <div className="p-5 sm:p-6 space-y-5">
-          {/* SUCCESS RECEIPT STATE */}
-          {isSuccess ? (
-            <div className="text-center space-y-4 py-2">
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-600 shadow-xs">
-                <CheckCircle2 className="h-7 w-7" />
-              </div>
-
-              <div>
-                <h4 className="text-lg font-black text-neutral-900 tracking-tight">
-                  {t('donation.thankYou', 'Thank you for supporting accessible mobility!')}
-                </h4>
-                <p className="text-xs text-neutral-600 mt-1 max-w-sm mx-auto">
-                  Your contribution directly helps keep our wheelchair-accessible Toyota HiAce running safely.
-                </p>
-              </div>
-
-              {/* Official Receipt Card */}
-              <div className="rounded-2xl border-2 border-emerald-200 bg-emerald-50/70 p-4 text-left space-y-2 text-xs">
-                <div className="flex items-center justify-between pb-2 border-b border-emerald-200">
-                  <span className="font-bold uppercase tracking-wider text-emerald-800 text-[10px]">
-                    Donation Receipt
-                  </span>
-                  <span className="font-mono text-emerald-700 font-bold text-[10px]">
-                    {referenceCode}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <span className="text-neutral-600 font-medium">Contributed Amount:</span>
-                  <span className="text-xl font-black font-mono text-emerald-950">
-                    RM {selectedAmount.toFixed(2)}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <span className="text-neutral-600 font-medium">Method:</span>
-                  <span className="font-extrabold text-neutral-900">
-                    {paymentMethod === 'cash' 
-                      ? t('donation.cashOption', 'Pay Cash to Driver (Johan)') 
-                      : t('donation.qrOption', 'DuitNow / Online QR')}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <span className="text-neutral-600 font-medium">Beneficiary Organization:</span>
-                  <span className="font-bold text-neutral-900">Beautiful Gate Seremban Foundation</span>
-                </div>
-
-                <p className="text-[10px] text-emerald-800/90 pt-2 border-t border-emerald-200 italic leading-snug">
-                  {t('donation.taxExempt', 'Beautiful Gate Seremban Foundation donations are eligible for tax exemption under Section 44(6) ITA 1967.')}
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={onClose}
-                className="w-full py-3 rounded-2xl bg-[#F37021] hover:bg-[#D9530F] text-white font-extrabold text-xs shadow-md transition-all tap-target"
-              >
-                {t('donation.close', 'Close')}
+          <fieldset>
+            <legend className="font-semibold">{t('donation.chooseMethod', 'Choose Payment Method')}</legend>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <button type="button" aria-pressed={paymentMethod === 'cash'} onClick={() => setPaymentMethod('cash')} className={`${selectionClass} flex items-center gap-2 py-2 text-left`}>
+                <Banknote className="size-5 shrink-0 text-orange-800" aria-hidden="true" />
+                {t('donation.cashOption', 'Pay Cash to Driver')}
+              </button>
+              <button type="button" aria-pressed={paymentMethod === 'qr'} onClick={() => setPaymentMethod('qr')} className={`${selectionClass} flex items-center gap-2 py-2 text-left`}>
+                <QrCode className="size-5 shrink-0 text-orange-800" aria-hidden="true" />
+                {t('donation.qrOption', 'DuitNow / Online QR')}
               </button>
             </div>
-          ) : (
-            /* ACTIVE DONATION SELECTION FORM */
-            <div className="space-y-5">
-              {/* 1. SELECT AMOUNT */}
-              <div className="space-y-2">
-                <label className="block text-xs font-black uppercase tracking-wider text-neutral-700">
-                  1. {t('donation.selectAmount', 'Select Donation Amount')}
-                </label>
+          </fieldset>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {[5, 10, 20, 50].map((amt) => {
-                    const isSelected = !isCustom && selectedAmount === amt;
-                    return (
-                      <button
-                        key={amt}
-                        type="button"
-                        onClick={() => handleSelectPreset(amt)}
-                        className={`h-12 rounded-2xl border-2 font-mono font-black text-sm flex flex-col items-center justify-center transition-all tap-target ${
-                          isSelected
-                            ? 'border-[#F37021] bg-[#F37021] text-white shadow-md scale-102'
-                            : 'border-neutral-200 bg-neutral-50 hover:border-orange-300 text-neutral-800'
-                        }`}
-                      >
-                        <span>RM {amt}</span>
-                        {amt === 10 && (
-                          <span className={`text-[8px] font-bold uppercase tracking-wider ${isSelected ? 'text-orange-200' : 'text-[#F37021]'}`}>
-                            Recommended
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Custom Amount Field */}
-                <div className="pt-1">
-                  <input
-                    type="number"
-                    min="1"
-                    step="1"
-                    value={customValue}
-                    onChange={(e) => {
-                      setIsCustom(true);
-                      handleCustomChange(e.target.value);
-                    }}
-                    onFocus={() => setIsCustom(true)}
-                    placeholder={t('donation.customAmount', 'Custom Amount (RM)')}
-                    className={`apple-input w-full text-xs font-mono font-bold ${
-                      isCustom ? 'border-[#F37021] ring-2 ring-orange-200' : ''
-                    }`}
-                  />
-                </div>
-              </div>
-
-              {/* 2. CHOOSE PAYMENT METHOD (CASH TO DRIVER vs DUITNOW QR) */}
-              <div className="space-y-2">
-                <label className="block text-xs font-black uppercase tracking-wider text-neutral-700">
-                  2. {t('donation.chooseMethod', 'Choose Payment Method')}
-                </label>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMethod('cash')}
-                    className={`p-3 rounded-2xl border-2 flex items-start gap-2.5 transition-all text-left tap-target ${
-                      paymentMethod === 'cash'
-                        ? 'border-[#F37021] bg-orange-50/70 text-orange-950 shadow-xs'
-                        : 'border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-700'
-                    }`}
-                  >
-                    <Banknote className={`h-5 w-5 shrink-0 mt-0.5 ${paymentMethod === 'cash' ? 'text-[#F37021]' : 'text-neutral-400'}`} />
-                    <div>
-                      <span className="font-extrabold text-xs block">
-                        {t('donation.cashOption', 'Pay Cash to Driver')}
-                      </span>
-                      <span className="text-[10px] text-neutral-500 font-medium block mt-0.5">
-                        {booking.assigned_driver ? `${booking.assigned_driver} (${booking.assigned_vehicle?.plate || 'Van'})` : t('nav.driverRole', 'Driver')}
-                      </span>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMethod('qr')}
-                    className={`p-3 rounded-2xl border-2 flex items-start gap-2.5 transition-all text-left tap-target ${
-                      paymentMethod === 'qr'
-                        ? 'border-[#F37021] bg-orange-50/70 text-orange-950 shadow-xs'
-                        : 'border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-700'
-                    }`}
-                  >
-                    <QrCode className={`h-5 w-5 shrink-0 mt-0.5 ${paymentMethod === 'qr' ? 'text-[#F37021]' : 'text-neutral-400'}`} />
-                    <div>
-                      <span className="font-extrabold text-xs block">
-                        {t('donation.qrOption', 'DuitNow / Online QR')}
-                      </span>
-                      <span className="text-[10px] text-neutral-500 font-medium block mt-0.5">
-                        TNG / Maybank / CIMB
-                      </span>
-                    </div>
-                  </button>
-                </div>
-              </div>
-
-              {/* PAYMENT METHOD DETAILS */}
-              {paymentMethod === 'cash' ? (
-                /* OPTION A: CASH TO DRIVER */
-                <div className="rounded-2xl border border-neutral-200 bg-neutral-50/80 p-4 space-y-2 text-xs">
-                  <p className="text-neutral-700 leading-relaxed text-[11px]">
-                    {t('donation.cashDesc', 'Hand cash directly to driver upon pickup or drop-off.')}
-                  </p>
-                  <p className="text-[10px] text-neutral-600 font-semibold bg-white p-2.5 rounded-xl border border-neutral-200">
-                    {t('donation.driverWillReceipt', 'Driver will collect the donation and log it into the official foundation manifest.')}
-                  </p>
-                </div>
-              ) : (
-                /* OPTION B: DUITNOW QR CODE */
-                <div className="rounded-2xl border border-neutral-200 bg-neutral-50 p-4 space-y-3 text-xs">
-                  {/* Malaysian DuitNow National QR Card */}
-                  <div className="bg-white rounded-2xl border border-neutral-200 p-4 shadow-sm text-center space-y-2.5">
-                    {/* DuitNow Header Tag */}
-                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#ED1C24]/10 text-[#ED1C24] font-black text-[10px] uppercase tracking-wider border border-[#ED1C24]/30">
-                      <span className="h-2 w-2 rounded-full bg-[#ED1C24]" />
-                      <span>DuitNow National QR</span>
-                    </div>
-
-                    {/* Official Beautiful Gate Seremban DuitNow QR Code Image */}
-                    <div className="flex justify-center my-2">
-                      <div className="relative p-2 rounded-2xl bg-white border-2 border-neutral-200 shadow-md max-w-[260px] overflow-hidden">
-                        <Image
-                          src="/images/beautiful-gate-duitnow-qr.png"
-                          alt="Beautiful Gate Seremban Foundation DuitNow QR Code"
-                          width={260}
-                          height={368}
-                          className="w-full h-auto object-contain rounded-xl"
-                          priority
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <p className="font-extrabold text-neutral-900 text-xs">
-                        BEAUTIFUL GATE FOUNDATION
-                      </p>
-                      <p className="text-[10px] text-neutral-500 font-semibold mt-0.5">
-                        {t('donation.scanDuitNowQR', 'Scan DuitNow QR with Bank or e-Wallet')}
-                      </p>
-                    </div>
-
-                    {/* Reference Code Pill with Copy Action */}
-                    <div className="flex items-center justify-between p-2 rounded-xl bg-neutral-100 font-mono text-[11px] text-neutral-800">
-                      <span>{t('donation.reference', 'Reference')}: <strong>{referenceCode}</strong></span>
-                      <button
-                        type="button"
-                        onClick={handleCopyReference}
-                        className="flex items-center gap-1 text-[10px] font-bold text-[#F37021] hover:underline"
-                      >
-                        {copiedRef ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                        <span>{copiedRef ? 'Copied' : 'Copy'}</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* CONFIRM BUTTON */}
-              <button
-                type="button"
-                onClick={handleConfirmDonation}
-                className="w-full py-3.5 rounded-2xl bg-[#F37021] hover:bg-[#D9530F] text-white font-black text-sm flex items-center justify-center gap-2 shadow-md transition-all active:scale-[0.99] tap-target"
-              >
-                <span>
-                  {paymentMethod === 'cash' 
-                    ? t('donation.confirmCash', 'Pledge Cash Donation to Driver') 
-                    : t('donation.confirmQR', 'Confirm & Mark QR Donation as Completed')}
-                </span>
-                <span className="font-mono bg-white/20 px-2 py-0.5 rounded-lg text-xs">
-                  RM {selectedAmount.toFixed(2)}
-                </span>
-              </button>
+          {paymentMethod === 'cash' ? null : (
+            <div className="space-y-3 rounded-2xl border border-neutral-200 bg-neutral-50 p-4 text-center">
+              <p className="text-sm font-semibold">{t('donation.scanDuitNowQR', 'Scan DuitNow QR with Bank or e-Wallet')}</p>
+              <Image
+                src="/images/beautiful-gate-duitnow-qr.png"
+                alt="Beautiful Gate Seremban Foundation DuitNow QR Code"
+                width={260}
+                height={368}
+                className="mx-auto h-auto w-full max-w-[230px] rounded-xl"
+              />
             </div>
           )}
-        </div>
-      </div>
-    </div>
-  );
-};
 
+          <button type="submit" disabled={!validAmount} className="min-h-12 w-full rounded-xl bg-orange-700 px-4 py-2 text-center text-sm font-semibold text-white hover:bg-orange-800 disabled:opacity-50">
+            {paymentMethod === 'cash' ? t('donation.confirmCash', 'Pay Cash') : t('donation.confirmQR', 'Confirm Payment')}
+          </button>
+        </form>
+      )}
+    </dialog>
+  );
+}

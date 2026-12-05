@@ -1,0 +1,319 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { Accessibility, Armchair, Locate } from 'lucide-react';
+import { useApp } from '@/context/AppContext';
+import { useLanguage } from '@/context/LanguageContext';
+import { AssignedSpace } from '@/types';
+import { TIME_SLOTS_TABLE, parseSlotStartMinutes } from './WeeklyTimetable';
+import { CURATED_MALAYSIAN_DESTINATIONS, type GeocodeItem } from '@/lib/transitDestinations';
+
+import { BookingStepLabel, type BookingStep } from './BookingProgress';
+
+type SeatType = 'passenger' | 'wheelchair';
+
+const MAX_SEATS = 2;
+const EMPTY_SEATS = { passenger: 0, wheelchair: 0 };
+const SEAT_TYPES: SeatType[] = ['passenger', 'wheelchair'];
+const SEATS: Record<SeatType, AssignedSpace[]> = {
+  passenger: [
+    'Row 1: Front Passenger Seat',
+    'Row 2: Passenger Seat 1',
+    'Row 2: Passenger Seat 2',
+    'Row 2: Passenger Seat 3',
+    'Row 2: Passenger Seat 4',
+  ],
+  wheelchair: ['Row 3: Wheelchair Bay 1', 'Row 3: Wheelchair Bay 2'],
+};
+
+const choiceClass = 'min-h-12 rounded-xl border border-neutral-200 px-4 py-2 text-sm font-bold aria-pressed:border-orange-600 aria-pressed:bg-orange-50 disabled:opacity-40';
+const inputClass = 'w-full rounded-xl border border-neutral-300 bg-white px-3 py-2';
+
+export function TransitBookingForm({ date, legacyDate, onProgress, onSuccess }: {
+  date: string;
+  legacyDate: string;
+  onProgress: (completed: BookingStep) => void;
+  onSuccess: (id: string) => void;
+}) {
+  const { currentUser, bookings, createBooking } = useApp();
+  const { t } = useLanguage();
+  const [trip, setTrip] = useState<'single' | 'round' | null>(null);
+  const [pickupAddress, setPickupAddress] = useState(currentUser?.pickup_address || currentUser?.address || '');
+  const [destQuery, setDestQuery] = useState('');
+  const [searchResult, setSearchResult] = useState<{ query: string; items: GeocodeItem[] }>();
+  const [isLoadingGeo, setIsLoadingGeo] = useState(false);
+  const [showDestDropdown, setShowDestDropdown] = useState(false);
+  const [selectedDestinationItem, setSelectedDestinationItem] = useState<GeocodeItem | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const [outbound, setOutbound] = useState('');
+  const [returnSlot, setReturnSlot] = useState('');
+  const [seatCounts, setSeatCounts] = useState(EMPTY_SEATS);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  const query = destQuery.trim();
+  const destSuggestions = searchResult?.query === query && searchResult.items.length
+    ? searchResult.items
+    : CURATED_MALAYSIAN_DESTINATIONS.filter(item =>
+      item.display_name.toLowerCase().includes(query.toLowerCase())
+    );
+
+  useEffect(() => {
+    if (selectedDestinationItem || query.length < 2 || !showDestDropdown) return;
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setIsLoadingGeo(true);
+      try {
+        const res = await fetch(`/api/geocode?q=${encodeURIComponent(query)}&countrycodes=my`, { signal: controller.signal });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!controller.signal.aborted) {
+          setSearchResult({ query, items: Array.isArray(data) ? data : data.results || [] });
+        }
+      } catch (err) {
+        if (!controller.signal.aborted) console.error('Failed to query geocoding:', err);
+      } finally {
+        if (!controller.signal.aborted) setIsLoadingGeo(false);
+      }
+    }, 200);
+
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [query, selectedDestinationItem, showDestDropdown]);
+
+  function clearTimes() {
+    setOutbound('');
+    setReturnSlot('');
+    setSeatCounts(EMPTY_SEATS);
+    setError('');
+  }
+
+  function timeLabel(slot: string) {
+    return slot.split(' - ')[0].toUpperCase();
+  }
+
+  const occupiedByTime = new Map<number, Set<string>>();
+  for (const booking of bookings) {
+    const bookingDate = booking.date?.toLowerCase() || '';
+    if (booking.status === 'declined' || (!bookingDate.startsWith(date) && !bookingDate.includes(legacyDate.toLowerCase()))) continue;
+    const minutes = parseSlotStartMinutes(booking.appointment_time);
+    const occupied = occupiedByTime.get(minutes) ?? new Set<string>();
+    booking.assigned_space.split(' + ').forEach(space => occupied.add(space.trim()));
+    occupiedByTime.set(minutes, occupied);
+  }
+
+  function freeSpaces(slot: string, type: SeatType) {
+    const occupied = occupiedByTime.get(parseSlotStartMinutes(slot));
+    return SEATS[type].filter(space => !occupied?.has(space));
+  }
+
+  const now = new Date();
+  const today = new Intl.DateTimeFormat('sv-SE').format(now);
+  const firstPickup = now.getHours() * 60 + now.getMinutes() + 120;
+
+  function isOpen(slot: string) {
+    return date > today || (date === today && parseSlotStartMinutes(slot) >= firstPickup);
+  }
+
+  function canBook(slot: string, type: SeatType, otherSlot?: string) {
+    return isOpen(slot) && freeSpaces(slot, type).length > 0 && (!otherSlot || freeSpaces(otherSlot, type).length > 0);
+  }
+
+  const availableSlots = TIME_SLOTS_TABLE.filter(slot => SEAT_TYPES.some(type => canBook(slot, type)));
+  const outboundSlots = availableSlots.filter(slot => trip !== 'round' || availableSlots.some(later =>
+    parseSlotStartMinutes(later) > parseSlotStartMinutes(slot)
+      && SEAT_TYPES.some(type => canBook(later, type, slot))
+  ));
+  const returnSlots = availableSlots.filter(slot => parseSlotStartMinutes(slot) > parseSlotStartMinutes(outbound)
+    && SEAT_TYPES.some(type => canBook(slot, type, outbound)));
+  const timesReady = confirmed && outboundSlots.includes(outbound) && (trip !== 'round' || returnSlots.includes(returnSlot));
+
+  const completed = timesReady ? 4 : confirmed ? 3 : trip ? 2 : 1;
+
+  useEffect(() => {
+    onProgress(completed);
+  }, [completed, onProgress]);
+
+  function seatCapacity(type: SeatType) {
+    const outboundCapacity = freeSpaces(outbound, type).length;
+    return trip === 'round' ? Math.min(outboundCapacity, freeSpaces(returnSlot, type).length) : outboundCapacity;
+  }
+
+  const totalSeats = seatCounts.passenger + seatCounts.wheelchair;
+  const seatsReady = totalSeats > 0 && totalSeats <= MAX_SEATS
+    && SEAT_TYPES.every(type => seatCounts[type] <= seatCapacity(type));
+
+  function changeSeatCount(type: SeatType, change: -1 | 1) {
+    setSeatCounts(counts => {
+      const next = counts[type] + change;
+      if (next < 0 || next > seatCapacity(type) || counts.passenger + counts.wheelchair + change > MAX_SEATS) return counts;
+      return { ...counts, [type]: next };
+    });
+    setError('');
+  }
+
+  function assignSpaces(slot: string) {
+    return SEAT_TYPES.flatMap(type => freeSpaces(slot, type).slice(0, seatCounts[type])).join(' + ');
+  }
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (submitting || !timesReady || !currentUser) return;
+    if (!seatsReady || !isOpen(outbound) || (trip === 'round' && !isOpen(returnSlot))) {
+      setError(t('bookingFlow.unavailable', 'That seat type or time is no longer available. Please choose another.'));
+      return;
+    }
+
+    setSubmitting(true);
+    setError('');
+    const destination = selectedDestinationItem?.name || destQuery.trim();
+    const pickup = pickupAddress.trim();
+    const mobility = currentUser.mobility_type;
+    const mobilityType = seatCounts.wheelchair > 0
+      ? (mobility === 'Motorized Wheelchair' ? mobility : 'Manual Wheelchair')
+      : (mobility === 'Manual Wheelchair' || mobility === 'Motorized Wheelchair' ? 'None' : mobility);
+    try {
+      const booking = await createBooking({
+        date,
+        appointment_time: timeLabel(outbound),
+        assigned_space: assignSpaces(outbound),
+        pickup_address: pickup,
+        hospital_name: destination,
+        clinic_department: 'Outbound: Home → Destination',
+        mobility_type: mobilityType,
+        destination_coordinates: selectedDestinationItem ? { lat: selectedDestinationItem.lat, lon: selectedDestinationItem.lon } : undefined,
+        destination_verified: selectedDestinationItem?.is_verified_hospital,
+      }, trip === 'round' ? {
+        date,
+        appointment_time: timeLabel(returnSlot),
+        assigned_space: assignSpaces(returnSlot),
+        pickup_address: destination,
+        hospital_name: pickup,
+        clinic_department: 'Return: Destination → Home',
+        mobility_type: mobilityType,
+      } : undefined);
+      onSuccess(booking.id);
+    } catch {
+      setError(t('bookingFlow.failed', 'Could not submit the booking. Please try again.'));
+      setSubmitting(false);
+    }
+  }
+
+  function timeChoices(slots: string[], selected: string, select: (slot: string) => void) {
+    if (!slots.length) return <p role="status" className="text-sm text-neutral-600">{t('bookingFlow.noTimes', 'No matching times are available. Choose another date or trip type.')}</p>;
+    return <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+      {slots.map(slot => (
+        <button key={slot} type="button" className={choiceClass} aria-pressed={selected === slot} onClick={() => select(slot)}>
+          {slot.toUpperCase()}
+        </button>
+      ))}
+    </div>;
+  }
+
+  return (
+    <form onSubmit={submit}>
+      <fieldset disabled={submitting} className="space-y-5">
+        <fieldset>
+          <legend id="booking-step-2" tabIndex={-1} className="scroll-mt-24 font-bold"><BookingStepLabel step={2}>{t('bookingFlow.tripType', 'Choose your trip type')}</BookingStepLabel></legend>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            {(['single', 'round'] as const).map(type => (
+              <button key={type} type="button" aria-pressed={trip === type} className={choiceClass} onClick={() => { setTrip(type); setConfirmed(false); clearTimes(); }}>
+                {type === 'single' ? t('bookingFlow.single', 'Single trip') : t('bookingFlow.round', 'Round trip')}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+
+        {trip && (
+          <div className="space-y-3 border-t border-neutral-200 pt-4">
+            <label id="booking-step-3" tabIndex={-1} htmlFor="booking-pickup" className="block scroll-mt-24 font-bold"><BookingStepLabel step={3}>{t('bookingFlow.pickup', 'Confirm your pickup address')}</BookingStepLabel></label>
+            <div className="flex gap-2">
+              <input id="booking-pickup" value={pickupAddress} className={inputClass} onChange={event => { setPickupAddress(event.target.value); setConfirmed(false); clearTimes(); }} />
+              <button type="button" className={choiceClass} aria-label={t('bookingFlow.locate', 'Use current location')} onClick={() => {
+                navigator.geolocation?.getCurrentPosition(({ coords }) => {
+                  setPickupAddress(`${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)}`);
+                  setConfirmed(false);
+                  clearTimes();
+                });
+              }}><Locate size={18} /></button>
+            </div>
+            <label htmlFor="booking-destination" className="block font-bold">{t('bookingFlow.destination', 'Destination address')}</label>
+            <input id="booking-destination" autoComplete="off" value={destQuery} className={inputClass} onFocus={() => { if (!confirmed && !selectedDestinationItem) setShowDestDropdown(true); }}
+              onChange={event => {
+                setDestQuery(event.target.value); setIsLoadingGeo(false); setSelectedDestinationItem(null); setShowDestDropdown(true); setConfirmed(false); clearTimes();
+              }}
+            />
+            {showDestDropdown && destQuery.trim().length >= 2 && (
+              <div className="max-h-44 overflow-y-auto rounded-xl border border-neutral-200">
+                {isLoadingGeo && <p role="status" className="p-2 text-sm">{t('bookingFlow.searching', 'Searching addresses…')}</p>}
+                {destSuggestions.map(item => (
+                  <button key={item.id} type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-orange-50" onClick={() => {
+                    setSelectedDestinationItem(item); setDestQuery(item.name); setShowDestDropdown(false); setIsLoadingGeo(false);
+                  }}>{item.display_name}</button>
+                ))}
+              </div>
+            )}
+            <button type="button" className={choiceClass} disabled={!pickupAddress.trim() || !destQuery.trim() || confirmed} onClick={() => {
+              setConfirmed(true); setShowDestDropdown(false); setIsLoadingGeo(false);
+            }}>
+              {confirmed ? t('bookingFlow.confirmed', 'Addresses confirmed') : t('bookingFlow.confirm', 'Confirm addresses')}
+            </button>
+          </div>
+        )}
+
+        {confirmed && (
+          <fieldset className="border-t border-neutral-200 pt-3">
+            <legend id="booking-step-4" tabIndex={-1} className="scroll-mt-24 font-bold"><BookingStepLabel step={4}>{t('bookingFlow.outbound', 'Choose a pickup time')}</BookingStepLabel></legend>
+            {timeChoices(outboundSlots, outbound, slot => { clearTimes(); setOutbound(slot); })}
+          </fieldset>
+        )}
+        {confirmed && trip === 'round' && outboundSlots.includes(outbound) && (
+          <fieldset>
+            <legend className="font-bold">{t('bookingFlow.return', 'Choose a return pickup time')}</legend>
+            {timeChoices(returnSlots, returnSlot, slot => { setReturnSlot(slot); setSeatCounts(EMPTY_SEATS); setError(''); })}
+          </fieldset>
+        )}
+        {timesReady && (
+          <fieldset>
+            <legend id="booking-step-5" tabIndex={-1} className="scroll-mt-24 font-bold"><BookingStepLabel step={5}>{t('bookingFlow.seat', 'Choose up to 2 seats')}</BookingStepLabel></legend>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              {SEAT_TYPES.map(type => {
+                const label = type === 'wheelchair' ? t('bookingFlow.wheelchair', 'Wheelchair bay') : t('bookingFlow.passenger', 'Passenger seat');
+                return (
+                  <div key={type} role="group" aria-label={label} className="rounded-xl border border-neutral-200 p-3">
+                    <div className="flex items-center gap-2 text-sm font-bold">
+                      {type === 'wheelchair' ? <Accessibility size={20} aria-hidden="true" /> : <Armchair size={20} aria-hidden="true" />}
+                      {label}
+                    </div>
+                    <div className="mt-2 flex items-center justify-between gap-2">
+                      <button type="button" className={choiceClass} disabled={seatCounts[type] === 0}
+                        aria-label={t('bookingFlow.removeSeat', 'Remove one: {type}').replace('{type}', label)}
+                        onClick={() => changeSeatCount(type, -1)}>−</button>
+                      <output className="font-bold">{seatCounts[type]}</output>
+                      <button type="button" className={choiceClass} disabled={totalSeats >= MAX_SEATS || seatCounts[type] >= seatCapacity(type)}
+                        aria-label={t('bookingFlow.addSeat', 'Add one: {type}').replace('{type}', label)}
+                        onClick={() => changeSeatCount(type, 1)}>+</button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            {totalSeats > 0 && !seatsReady && (
+              <p role="status" className="mt-2 text-sm text-rose-800">
+                {t('bookingFlow.unavailable', 'That seat type or time is no longer available. Please choose another.')}
+              </p>
+            )}
+            <button type="submit" disabled={!seatsReady}
+              className="mt-4 min-h-12 w-full rounded-xl bg-[#C94B08] px-4 font-bold text-white disabled:opacity-50">
+              {submitting ? t('bookingFlow.submitting', 'Submitting…') : t('bookingFlow.submit', 'Submit booking')}
+            </button>
+          </fieldset>
+        )}
+        {error && <p role="alert" className="text-sm font-semibold text-rose-800">{error}</p>}
+      </fieldset>
+    </form>
+  );
+}

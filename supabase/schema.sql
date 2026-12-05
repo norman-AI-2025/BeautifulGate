@@ -13,6 +13,7 @@ create table if not exists public.profiles (
   role text not null check (role in ('customer', 'driver', 'admin')),
   mobility_type text not null default 'None',
   address text,
+  pickup_address text,
   bank_name text,
   bank_account_number text,
   avatar_url text,
@@ -27,6 +28,8 @@ create table if not exists public.profiles (
   epf_number text,
   welfare_number text,
   beneficiary_type text default 'resident' check (beneficiary_type in ('resident', 'daycare', 'non_resident')),
+  -- Application-managed credential hash. This app intentionally does not use Supabase Auth.
+  password_hash text,
   created_at timestamptz default timezone('utc'::text, now()) not null,
   updated_at timestamptz default timezone('utc'::text, now()) not null
 );
@@ -44,10 +47,12 @@ alter table public.profiles add column if not exists avatar_url text;
 alter table public.profiles add column if not exists bank_name text;
 alter table public.profiles add column if not exists bank_account_number text;
 alter table public.profiles add column if not exists address text;
+alter table public.profiles add column if not exists pickup_address text;
 alter table public.profiles add column if not exists emergency_contact text;
 alter table public.profiles add column if not exists emergency_phone text;
 alter table public.profiles add column if not exists mobility_type text default 'None';
 alter table public.profiles add column if not exists beneficiary_type text default 'resident';
+alter table public.profiles add column if not exists password_hash text;
 
 -- 2. TRANSIT BOOKINGS TABLE (Assisted Transport System)
 create table if not exists public.transit_bookings (

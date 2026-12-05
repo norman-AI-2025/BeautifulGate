@@ -16,6 +16,7 @@ export const normalizeBookingDate = (d?: string): string => {
  */
 export const isReturnBooking = (b: TransitBooking): boolean => {
   if (b.journey_type === 'return') return true;
+  if (b.clinic_department === 'Outbound: Home → Destination') return false;
   const clinic = (b.clinic_department || '').toLowerCase();
   const hosp = (b.hospital_name || '').toLowerCase();
   return clinic.includes('return') || hosp.includes('home');
@@ -38,10 +39,10 @@ export function groupBookingsIntoServices(bookings: TransitBooking[]): TransitSe
     );
 
     // 2. Fallback: match by same normalized date and passenger
-    if (!matchingReturn) {
+    if (!matchingReturn && outbound.clinic_department !== 'Outbound: Home → Destination') {
       const normOutboundDate = normalizeBookingDate(outbound.date);
       matchingReturn = returns.find(r => {
-        if (processedReturnIds.has(r.id)) return false;
+        if (processedReturnIds.has(r.id) || r.linked_booking_id) return false;
         const normReturnDate = normalizeBookingDate(r.date);
         const sameDate = normReturnDate && normOutboundDate && normReturnDate === normOutboundDate;
         const samePassenger = (r.passenger_id && outbound.passenger_id && r.passenger_id !== 'guest' && r.passenger_id === outbound.passenger_id) ||

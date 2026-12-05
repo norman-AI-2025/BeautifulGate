@@ -4,6 +4,9 @@
 -- ==============================================================================
 
 -- 1. REVOKE DESTRUCTIVE PERMISSIONS FROM ANONYMOUS CLIENTS
+-- Application authentication is intentionally managed by /api/auth/login and
+-- bg_session. Supabase Auth users are not used by this application.
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS password_hash text;
 -- Prevent anonymous users from wiping out tables via Supabase JS client
 REVOKE DELETE ON public.profiles FROM anon;
 REVOKE DELETE ON public.transit_bookings FROM anon;

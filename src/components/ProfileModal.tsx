@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import Image from 'next/image';
 import { 
@@ -17,7 +17,6 @@ import {
   ShieldCheck, 
   Car, 
   AlertCircle, 
-  CheckCircle2, 
   FileText, 
   Lock, 
   Trash2,
@@ -58,6 +57,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const { t } = useLanguage();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const titleId = useId();
 
   // Active profile being edited or viewed (with fallback so modal always pops up)
   const profile = explicitProfile || targetProfile || currentUser || profiles[0] || {
@@ -77,6 +77,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [address, setAddress] = useState('');
+  const [pickupAddress, setPickupAddress] = useState('');
   const [welfareNumber, setWelfareNumber] = useState('');
   const [mobilityType, setMobilityType] = useState<MobilityType>('Manual Wheelchair');
   const [beneficiaryType, setBeneficiaryType] = useState<BeneficiaryType>('resident');
@@ -94,6 +95,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
   const [isSuccess, setIsSuccess] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -108,6 +110,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       setPhone(profile.phone || '');
       setEmail(profile.email || '');
       setAddress(profile.address || '');
+      setPickupAddress(profile.pickup_address || '');
       setWelfareNumber(profile.welfare_number || '');
       setMobilityType(profile.mobility_type || 'Manual Wheelchair');
       setBeneficiaryType(profile.beneficiary_type || 'resident');
@@ -121,11 +124,14 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       setIsApproved(profile.is_approved !== false);
       setNotes(profile.notes || '');
       setErrorMsg('');
-      setIsSuccess(false);
       setIsConfirmingDelete(false);
       setIsDeleting(false);
     }
   }, [profile, isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) setIsSuccess(false);
+  }, [isOpen]);
 
   const handleDeleteAccount = async () => {
     if (!isConfirmingDelete) {
@@ -194,7 +200,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (isReadOnly) {
@@ -213,6 +219,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       phone: formatPhoneNumber(phone),
       email: email.trim(),
       address: address.trim(),
+      pickup_address: pickupAddress.trim(),
       emergency_contact: emergencyContact.trim(),
       emergency_phone: formatPhoneNumber(emergencyPhone),
       avatar_url: avatarUrl,
@@ -232,12 +239,21 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       updates.notes = notes.trim();
     }
 
-    updateProfile(profile.id, updates);
+    if (isSaving) return;
+    setIsSaving(true);
+    setErrorMsg('');
+    try {
+      if (!(await updateProfile(profile.id, updates))) {
+        setErrorMsg(t('profile.saveFailed', 'Could not save your profile. Please try again.'));
+        return;
+      }
+    } catch {
+      setErrorMsg(t('profile.saveFailed', 'Could not save your profile. Please try again.'));
+      return;
+    } finally {
+      setIsSaving(false);
+    }
     setIsSuccess(true);
-    setTimeout(() => {
-      setIsSuccess(false);
-      onClose();
-    }, 900);
   };
 
   const roleLabel = profile.role === 'customer' 
@@ -247,21 +263,24 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     : t('nav.supervisorRole', 'Supervisor');
 
   const modalContent = (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/50 backdrop-blur-xs overflow-y-auto animate-in fade-in-50">
-      <div className="relative w-full max-w-2xl rounded-2xl bg-white border border-neutral-200 shadow-xl overflow-hidden my-4 sm:my-8 max-h-[92vh] flex flex-col">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-950/45 p-2 backdrop-blur-sm sm:p-5">
+      <div role="dialog" aria-modal="true" aria-labelledby={isSuccess ? `${titleId}-success` : titleId}
+        onKeyDown={(event) => { if (event.key === 'Escape') onClose(); }}
+        className="relative flex max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-neutral-200 bg-white shadow-2xl">
         
         {/* Header */}
-        <div className="bg-neutral-900 text-white p-5 sm:p-6 relative shrink-0 border-b border-neutral-800">
+        <div inert={isSuccess} className="relative shrink-0 border-b border-orange-100 bg-gradient-to-br from-orange-50 via-amber-50/40 to-white p-4 pr-16 sm:px-6 sm:pr-16">
           <button
             type="button"
             onClick={onClose}
-            className="absolute right-4 top-4 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-all tap-target"
-            aria-label="Close modal"
+            autoFocus
+            className="absolute right-3 top-3 grid size-11 place-items-center rounded-full text-neutral-700 transition-colors hover:bg-orange-100 focus-visible:outline-2 focus-visible:outline-orange-600"
+            aria-label={t('common.close', 'Close')}
           >
             <X className="h-4 w-4" />
           </button>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
               profile.role === 'driver' 
                 ? 'bg-[#F37021] text-white' 
@@ -271,27 +290,24 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             }`}>
               {roleLabel}
             </span>
-            <span className="font-mono text-xs text-orange-200">
-              {formatICNumber(profile.ic_or_oku_number)}
-            </span>
             {profile.chinese_name && (
-              <span className="text-xs text-white/90 font-bold bg-white/20 px-2 py-0.5 rounded-full">
+              <span className="text-xs font-medium text-neutral-600">
                 {profile.chinese_name}
               </span>
             )}
             {profile.role === 'driver' && (() => {
               const dRating = getDriverRating(profile.full_name);
               return (
-                <span className="inline-flex items-center gap-1 text-xs font-black bg-amber-400/20 border border-amber-300/40 text-amber-200 px-2 py-0.5 rounded-full">
-                  <Star className="h-3 w-3 fill-amber-300 text-amber-300" />
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-950">
+                  <Star className="size-3.5 fill-amber-500 text-amber-600" aria-hidden="true" />
                   <span>{dRating.display}</span>
-                  <span className="text-[10px] font-normal text-amber-200/80">({dRating.count > 0 ? `${dRating.count} reviews` : 'Initial 5.0'})</span>
+                  {dRating.count > 0 && <span className="font-normal">({dRating.count})</span>}
                 </span>
               );
             })()}
           </div>
 
-          <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white mt-1.5">
+          <h2 id={titleId} className="mt-2 text-sm font-medium text-neutral-700">
             {mode === 'admin_manage_driver'
               ? t('profile.manageDriverTitle', 'Manage Driver Profile')
               : mode === 'admin_view'
@@ -299,14 +315,31 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               : t('profile.editProfileTitle', 'Edit Profile & Photo')}
           </h2>
 
-          <p className="text-xs text-neutral-300 mt-1 max-w-lg">
-            {mode === 'admin_manage_driver'
-              ? t('profile.adminDriverDesc', 'Update driver vehicle assignment, public service accreditation, and operational duty status.')
-              : mode === 'admin_view'
-              ? t('profile.adminViewDesc', 'Read-only view of beneficiary registered details and transit accessibility information.')
-              : t('profile.editSelfDesc', 'Personalize your profile photo, emergency contacts, and default transit address.')}
+          <p className="mt-0.5 break-words text-2xl font-bold tracking-tight text-neutral-950">
+            {profile.full_name}
           </p>
         </div>
+
+        {isSuccess && (
+          <div className="absolute inset-0 z-20 flex items-center justify-center bg-emerald-50/95 p-6 backdrop-blur-sm">
+            <div className="w-full max-w-sm p-6 text-center">
+              <div className="mx-auto grid size-16 place-items-center rounded-full bg-emerald-600 text-white">
+                <Check className="size-9 stroke-[3]" aria-hidden="true" />
+              </div>
+              <h3 id={`${titleId}-success`} className="mt-4 text-xl font-extrabold text-neutral-950">
+                {t('profile.saveSuccessTitle', 'Profile saved successfully')}
+              </h3>
+              <button
+                type="button"
+                autoFocus
+                onClick={onClose}
+                className="mt-5 w-full rounded-xl bg-neutral-900 py-3 text-sm font-bold text-white transition-colors hover:bg-neutral-800"
+              >
+                {t('common.done', 'Done')}
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Read-only / Admin guidance banner */}
         {isReadOnly && (
@@ -324,23 +357,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         )}
 
         {/* Scrollable Body */}
-        <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-5 overflow-y-auto flex-1">
-          {errorMsg && (
-            <div className="rounded-2xl border border-red-300 bg-red-50 p-3 text-xs font-bold text-red-900 flex items-center gap-2">
-              <AlertCircle className="h-4 w-4 text-red-600 shrink-0" />
-              <span>{errorMsg}</span>
-            </div>
-          )}
-
-          {isSuccess && (
-            <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-3 text-xs font-bold text-emerald-900 flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-              <span>{t('profile.saveSuccess', 'Profile updated successfully!')}</span>
-            </div>
-          )}
-
+        <form inert={isSuccess} onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto bg-neutral-50 p-4 sm:p-6">
           {/* 1. Profile Photo Upload Section */}
-          <div className="rounded-2xl border border-neutral-200 bg-neutral-50/80 p-4 sm:p-5 flex flex-col sm:flex-row items-center gap-4 sm:gap-6 shadow-xs">
+          <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-neutral-200 bg-white p-4 sm:p-5">
             <div className="relative group shrink-0">
               <div className="h-20 w-20 sm:h-24 sm:w-24 rounded-2xl overflow-hidden bg-white border border-neutral-200 shadow-xs flex items-center justify-center relative">
                 {avatarUrl && !avatarError ? (
@@ -387,17 +407,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             </div>
 
             {/* Photo Action Buttons & Info */}
-            <div className="flex-1 text-center sm:text-left space-y-1.5">
-              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+            <div className="flex-1 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-sm font-black text-neutral-900">
                   {t('profile.photoTitle', 'Profile Photo')}
                 </h3>
-                {avatarUrl && (
-                  <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full flex items-center gap-1">
-                    <Check className="h-2.5 w-2.5" />
-                    {t('profile.customPhotoSet', 'Uploaded')}
-                  </span>
-                )}
               </div>
               <p className="text-xs text-neutral-500">
                 {isReadOnly 
@@ -406,7 +420,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               </p>
 
               {!isReadOnly && (
-                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1">
+                <div className="flex flex-wrap items-center gap-2 pt-1">
                   <input
                     ref={fileInputRef}
                     type="file"
@@ -438,6 +452,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             </div>
           </div>
 
+          <section className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-4 sm:p-5">
+            <h3 className="flex items-center gap-2 text-base font-semibold text-neutral-950">
+              <User className="size-4 text-orange-700" aria-hidden="true" />
+              {t('profile.personalDetails', 'Personal details')}
+            </h3>
           {/* 2. Core Profile Details */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
@@ -499,20 +518,40 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           </div>
 
           {/* 3. Address / Pickup Station */}
-          <div>
-            <label className="block text-xs font-bold text-neutral-700 mb-1">
-              {profile.role === 'customer' 
-                ? t('profile.homeAddress', 'Home Address (Default Pickup)') 
-                : t('profile.operatingBase', 'Operating Station / Base')}
-            </label>
-            <textarea
-              rows={2}
-              disabled={isReadOnly}
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              className="apple-input w-full resize-none disabled:bg-neutral-100 disabled:text-neutral-500 disabled:cursor-not-allowed font-medium"
-            />
+          <div className="space-y-3">
+            <div>
+              <label className="block text-xs font-bold text-neutral-700 mb-1">
+                {profile.role === 'customer'
+                  ? t('profile.homeAddress', 'Home Address')
+                  : t('profile.operatingBase', 'Operating Station / Base')}
+              </label>
+              <textarea
+                rows={2}
+                disabled={isReadOnly}
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                className="apple-input w-full resize-none disabled:bg-neutral-100 disabled:text-neutral-500 disabled:cursor-not-allowed font-medium"
+              />
+            </div>
+
+            {profile.role === 'customer' && (
+              <div>
+                <label className="block text-xs font-bold text-neutral-700 mb-1">
+                  {t('profile.pickupAddress', 'Default Pickup Address')}
+                </label>
+                <textarea
+                  rows={2}
+                  disabled={isReadOnly}
+                  value={pickupAddress}
+                  onChange={(e) => setPickupAddress(e.target.value)}
+                  placeholder={t('profile.pickupAddressPlaceholder', 'Leave empty to use home address as pickup point')}
+                  className="apple-input w-full resize-none disabled:bg-neutral-100 disabled:text-neutral-500 disabled:cursor-not-allowed font-medium"
+                />
+              </div>
+            )}
           </div>
+
+          </section>
 
           {/* 4. Customer Specific: Mobility Type & Bank Disbursement */}
           {profile.role === 'customer' && (
@@ -706,7 +745,14 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           </div>
 
           {/* Action Buttons */}
-          <div className="pt-2 flex items-center justify-between gap-3 border-t border-neutral-100">
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-neutral-200 bg-white px-4 py-3 sm:px-6">
+            {errorMsg && (
+              <div role="alert" className="flex w-full items-center gap-2 rounded-xl border border-red-300 bg-red-50 p-3 text-xs font-bold text-red-900">
+                <AlertCircle className="size-4 shrink-0 text-red-600" aria-hidden="true" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
             {/* Log Out button for editing self */}
             {mode === 'edit_self' ? (
               <button
@@ -753,10 +799,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               {!isReadOnly && (
                 <button
                   type="submit"
-                  className="px-6 py-2.5 rounded-xl bg-[#F37021] hover:bg-[#D9530F] text-white text-xs font-black shadow-md tap-target transition-all active:scale-95 flex items-center gap-1.5"
+                  disabled={isSaving || isSuccess}
+                  className="flex min-h-11 items-center gap-1.5 rounded-xl bg-orange-700 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-orange-800"
                 >
                   <Check className="h-4 w-4 stroke-[2.5]" />
-                  <span>{t('profile.saveChanges', 'Save Profile Changes')}</span>
+                  <span>{isSaving ? t('common.saving', 'Saving…') : t('profile.saveChanges', 'Save Profile Changes')}</span>
                 </button>
               )}
             </div>

@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabase } from '@/lib/supabaseClient';
+import { getServerSupabase } from '@/lib/serverSupabase';
 import {
   checkRateLimit,
   recordFailedAttempt,
   clearRateLimit,
   verifyPasswordMatch,
   signSessionToken,
-  secureHashPassword,
 } from '@/lib/serverAuth';
 import { Profile } from '@/types';
 
@@ -52,15 +51,23 @@ export async function POST(request: NextRequest) {
     let matchedProfile: Profile | null = null;
     let storedPasswordHash: string | undefined = undefined;
 
-    if (supabase) {
-      const { data, error } = await supabase
+    const serverSupabase = getServerSupabase();
+    if (!serverSupabase) {
+      console.error('Login database client is not configured.');
+      return NextResponse.json({ success: false, error: 'server_error' }, { status: 503 });
+    }
+    const { data, error } = await serverSupabase
         .from('profiles')
         .select('*')
         .ilike('email', email)
         .limit(1)
         .maybeSingle();
 
-      if (!error && data) {
+    if (error) {
+      console.error('Login profile lookup failed:', error);
+      return NextResponse.json({ success: false, error: 'server_error' }, { status: 503 });
+    }
+    if (data) {
         matchedProfile = data as Profile;
 
         // Extract password hash from column or from notes tag if stored there
@@ -71,32 +78,6 @@ export async function POST(request: NextRequest) {
             storedPasswordHash = pwdMatch[1];
           }
         }
-      }
-    }
-
-    // 3. Fallback for offline / seed admin if database is unreachable or profile not found
-    if (!matchedProfile) {
-      if (email === 'tan.beechian@beautifulgate.org.my') {
-        matchedProfile = {
-          id: 'user-admin-tanbeechian',
-          full_name: 'Tan Bee Chian',
-          email: 'tan.beechian@beautifulgate.org.my',
-          phone: '+6012-2523642',
-          ic_or_oku_number: '730922-05-5206',
-          role: 'admin',
-          mobility_type: 'None',
-        };
-      } else if (email === 'wong.kokfu@beautifulgate.org.my') {
-        matchedProfile = {
-          id: 'user-driver-wongkokfu',
-          full_name: 'Wong Kok Fu',
-          email: 'wong.kokfu@beautifulgate.org.my',
-          phone: '+6016-3382910',
-          ic_or_oku_number: '680514-05-5183',
-          role: 'driver',
-          mobility_type: 'None',
-        };
-      }
     }
 
     if (!matchedProfile) {
@@ -112,12 +93,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (!storedPasswordHash) {
+      return NextResponse.json(
+        { success: false, error: 'password_not_set' },
+        { status: 403 }
+      );
+    }
+
     // 4. Verify Password Cryptographically
     const isPasswordValid = await verifyPasswordMatch(
       password,
       storedPasswordHash,
-      matchedProfile.role,
-      matchedProfile.email
     );
 
     if (!isPasswordValid) {
@@ -135,21 +121,11 @@ export async function POST(request: NextRequest) {
 
     // Successful login: reset failed attempts
     clearRateLimit(ip);
-
-    // If profile had no password hash saved, optionally update it with a secure hash
-    if (!storedPasswordHash && supabase && matchedProfile.id) {
-      const newSecHash = await secureHashPassword(password);
-      try {
-        const safeNotes = (matchedProfile.notes || '').replace(/\[pwd:.+?\]\s?/, '').trim();
-        const updatedNotes = `${safeNotes} [pwd:${newSecHash}]`.trim();
-        await supabase
-          .from('profiles')
-          .update({ notes: updatedNotes })
-          .eq('id', matchedProfile.id);
-      } catch (e) {
-        console.warn('Failed to save secure password hash to notes:', e);
-      }
-    }
+    const { error: loginTrackingError } = await serverSupabase.from('profile_recovery').upsert({
+      profile_id: matchedProfile.id,
+      last_login_at: new Date().toISOString(),
+    }, { onConflict: 'profile_id' });
+    if (loginTrackingError) console.warn('Last login tracking unavailable:', loginTrackingError.code);
 
     // 5. Generate Signed Session Token (JWT-like HMAC-SHA256)
     const sessionToken = await signSessionToken({

@@ -30,7 +30,7 @@ import {
   dbUpsertProfile,
   dbDeleteProfile,
   dbFetchBookings,
-  dbInsertBooking,
+  dbInsertBookings,
   dbUpdateBooking,
   dbFetchProducts,
   dbUpsertProduct,
@@ -43,6 +43,23 @@ import {
   dbInsertDriverLeave,
   dbUpdateDriverLeaveStatus,
 } from '@/lib/supabaseClient';
+
+type BookingInput = {
+  appointment_time: string;
+  assigned_space: AssignedSpace | string;
+  pickup_address: string;
+  hospital_name: string;
+  clinic_department: string;
+  mobility_type: MobilityType;
+  date?: string;
+  destination_coordinates?: { lat: number; lon: number };
+  destination_verified?: boolean;
+  passenger_name?: string;
+  oku_id?: string;
+  phone?: string;
+  journey_type?: 'outbound' | 'return';
+  linked_booking_id?: string;
+};
 
 interface AppContextType {
   currentUser: Profile | null;
@@ -67,22 +84,7 @@ interface AppContextType {
   }) => Promise<Profile> | Profile;
   logout: () => void;
   // Booking actions
-  createBooking: (data: {
-    appointment_time: string;
-    assigned_space: AssignedSpace | string;
-    pickup_address: string;
-    hospital_name: string;
-    clinic_department: string;
-    mobility_type: MobilityType;
-    date?: string;
-    destination_coordinates?: { lat: number; lon: number };
-    destination_verified?: boolean;
-    passenger_name?: string;
-    oku_id?: string;
-    phone?: string;
-    journey_type?: 'outbound' | 'return';
-    linked_booking_id?: string;
-  }) => Promise<TransitBooking> | TransitBooking;
+  createBooking: (data: BookingInput, returnData?: BookingInput) => Promise<TransitBooking>;
   updateBookingStatus: (bookingId: string, newStatus: TransitStatus) => void;
   approveBooking: (bookingId: string) => void;
   declineBooking: (bookingId: string) => void;
@@ -98,7 +100,7 @@ interface AppContextType {
   getDriverRating: (driverNameOrId?: string) => { average: number; count: number; display: string; stars: number };
   exportPayrollCSV: () => void;
   // Profile management
-  updateProfile: (profileId: string, updates: Partial<Profile>) => void;
+  updateProfile: (profileId: string, updates: Partial<Profile>) => Promise<boolean>;
   deleteProfile: (profileId: string) => Promise<boolean>;
   approveDriverAccount: (profileId: string) => void;
   rejectDriverAccount: (profileId: string) => void;
@@ -166,7 +168,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Initialize and Sync (100% Supabase-driven)
   useEffect(() => {
     let isSubscribed = true;
-    let activeChannel: any = null;
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
+    let polling = false;
 
     async function initializeData() {
       const live = isSupabaseConfigured();
@@ -178,6 +181,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         localStorage.removeItem('bg_work_logs');
         localStorage.removeItem('bg_profiles');
       } catch {}
+
+      // Check the signed server session before requesting protected data.
+      // Visiting /login without a cookie must not produce six unauthorized requests.
+      try {
+        const sessionResponse = await fetch('/api/auth/session', { cache: 'no-store' });
+        if (!sessionResponse.ok) {
+          localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
+          if (isSubscribed) {
+            setCurrentUser(null);
+            setIsLoaded(true);
+          }
+          return;
+        }
+        const session = await sessionResponse.json();
+        const storedUser = localStorage.getItem(STORAGE_KEYS.CURRENT_USER);
+        const cachedProfile = storedUser ? JSON.parse(storedUser) as Profile : null;
+        const verifiedUser = session.user as Pick<Profile, 'id' | 'email' | 'full_name' | 'role'>;
+        if (verifiedUser?.id && isSubscribed) {
+          setCurrentUser({
+            ...(cachedProfile?.id === verifiedUser.id ? cachedProfile : {}),
+            ...verifiedUser,
+            ic_or_oku_number: cachedProfile?.id === verifiedUser.id ? cachedProfile.ic_or_oku_number : '',
+            phone: cachedProfile?.id === verifiedUser.id ? cachedProfile.phone : '',
+            mobility_type: cachedProfile?.id === verifiedUser.id ? cachedProfile.mobility_type : 'None',
+          });
+        }
+      } catch (e) {
+        console.warn('User restore error', e);
+        localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
+        if (isSubscribed) {
+          setCurrentUser(null);
+          setIsLoaded(true);
+        }
+        return;
+      }
 
       let loadedFromSupabase = false;
 
@@ -221,59 +259,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             loadedFromSupabase = true;
           }
 
-          // 2. Realtime listener for live Supabase changes across clients
-          // Remove any stale or already-subscribed channels with same topic to avoid duplicate callback errors
-          const existingChannels = supabase.getChannels() || [];
-          for (const ch of existingChannels) {
-            if (ch.topic.includes('bg_realtime_sync')) {
-              await supabase.removeChannel(ch);
-            }
-          }
-
+          // Custom sessions are not Supabase Auth tokens, so protected Realtime
+          // subscriptions cannot read these tables. Refresh through our authenticated API.
           if (isSubscribed) {
-            activeChannel = supabase
-              .channel(`bg_realtime_sync_${Date.now()}`)
-              .on(
-                'postgres_changes',
-                { event: '*', schema: 'public', table: 'transit_bookings' },
-                async () => {
-                  const refreshed = await dbFetchBookings();
-                  if (refreshed && isSubscribed) setBookings(refreshed);
-                }
-              )
-              .on(
-                'postgres_changes',
-                { event: '*', schema: 'public', table: 'profiles' },
-                async () => {
-                  const refreshed = await dbFetchProfiles();
-                  if (refreshed && isSubscribed) setProfiles(refreshed);
-                }
-              )
-              .on(
-                'postgres_changes',
-                { event: '*', schema: 'public', table: 'vehicles' },
-                async () => {
-                  const refreshed = await dbFetchVehicles();
-                  if (refreshed && refreshed.length > 0 && isSubscribed) setVehicles(refreshed);
-                }
-              )
-              .on(
-                'postgres_changes',
-                { event: '*', schema: 'public', table: 'driver_leaves' },
-                async () => {
-                  const refreshed = await dbFetchDriverLeaves();
-                  if (refreshed && isSubscribed) setDriverLeaves(refreshed);
-                }
-              )
-              .on(
-                'postgres_changes',
-                { event: '*', schema: 'public', table: 'card_products' },
-                async () => {
-                  const refreshed = await dbFetchProducts();
-                  if (refreshed && refreshed.length > 0 && isSubscribed) setProducts(refreshed);
-                }
-              )
-              .subscribe();
+            pollTimer = setInterval(async () => {
+              if (polling || !isSubscribed || document.visibilityState === 'hidden') return;
+              polling = true;
+              try {
+                const [nextProfiles, nextBookings, nextProducts, nextLogs, nextVehicles, nextLeaves] = await Promise.all([
+                  dbFetchProfiles(), dbFetchBookings(), dbFetchProducts(),
+                  dbFetchWorkLogs(), dbFetchVehicles(), dbFetchDriverLeaves(),
+                ]);
+                if (!isSubscribed) return;
+                if (nextProfiles) setProfiles(nextProfiles);
+                if (nextBookings) setBookings(nextBookings);
+                if (nextProducts) setProducts(nextProducts);
+                if (nextLogs) setWorkLogs(nextLogs);
+                if (nextVehicles) setVehicles(nextVehicles);
+                if (nextLeaves) setDriverLeaves(nextLeaves);
+              } catch (error) {
+                console.warn('Data refresh failed:', error);
+              } finally {
+                polling = false;
+              }
+            }, 15000);
           }
         } catch (err) {
           console.warn('Error connecting to live Supabase, using local fallback:', err);
@@ -317,16 +326,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
 
-      // User session restore
-      try {
-        const storedUser = localStorage.getItem(STORAGE_KEYS.CURRENT_USER);
-        if (storedUser) {
-          setCurrentUser(JSON.parse(storedUser));
-        }
-      } catch (e) {
-        console.warn('User restore error', e);
-      }
-
       if (isSubscribed) {
         setIsLoaded(true);
       }
@@ -336,9 +335,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     return () => {
       isSubscribed = false;
-      if (activeChannel) {
-        supabase?.removeChannel(activeChannel);
-      }
+      if (pollTimer) clearInterval(pollTimer);
     };
   }, []);
 
@@ -425,6 +422,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: trimmedEmail, password: password || '' }),
+        signal: AbortSignal.timeout(10000),
       });
       const data = await res.json().catch(() => null);
 
@@ -436,57 +434,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } else if (data?.error && data.error !== 'server_error') {
         return { success: false, error: data.error };
       }
+      return { success: false, error: data?.error || 'server_error' };
     } catch (apiErr) {
-      console.warn('API auth login error, checking local fallback:', apiErr);
+      console.warn('Custom authentication API unavailable:', apiErr);
+      return { success: false, error: 'server_error' };
     }
-
-    // 2. Client-side fallback if server API is unavailable
-    let match = profiles.find(p => p.email.toLowerCase() === trimmedEmail);
-    if (!match && isSupabaseConfigured()) {
-      const liveProfiles = await dbFetchProfiles();
-      if (liveProfiles) {
-        setProfiles(liveProfiles);
-        match = liveProfiles.find(p => p.email.toLowerCase() === trimmedEmail);
-      }
-    }
-
-    if (!match && role) {
-      match = profiles.find(p => p.role === role);
-    }
-
-    // Account not found
-    if (!match) {
-      return { success: false, error: 'account_not_found' };
-    }
-
-    // Check password if provided or required
-    if (password !== undefined) {
-      const enteredHash = hashPassword(password);
-      
-      if (match.password_hash) {
-        if (match.password_hash !== enteredHash) {
-          return { success: false, error: 'invalid_password' };
-        }
-      } else {
-        // Fallback for seed accounts without an explicit password_hash yet
-        const defaultAdminHash = hashPassword('admin123');
-        const defaultDriverHash = hashPassword('driver123');
-
-        if (match.role === 'admin' && enteredHash !== defaultAdminHash && match.email === 'tan.beechian@beautifulgate.org.my') {
-          return { success: false, error: 'invalid_password' };
-        } else if (match.role === 'driver' && enteredHash !== defaultDriverHash && match.email === 'wong.kokfu@beautifulgate.org.my') {
-          return { success: false, error: 'invalid_password' };
-        } else if (!match.password_hash && password) {
-          // First login for user without hash: bind this password to their profile
-          match.password_hash = enteredHash;
-          dbUpsertProfile(match).catch(err => console.warn('Supabase profile password update error:', err));
-        }
-      }
-    }
-
-    saveCurrentUser(match);
-    return { success: true };
-  }, [profiles, saveCurrentUser]);
+  }, [saveCurrentUser]);
 
   const signup = useCallback(async (userData: {
     full_name: string;
@@ -526,18 +479,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     // Persist to Supabase if configured
-    await dbUpsertProfile(newProfile);
+    if (!(await dbUpsertProfile(newProfile))) {
+      throw new Error('Account could not be saved.');
+    }
 
     // Establish secure session cookie for Next.js middleware and API routes
     if (userData.password) {
       try {
-        await fetch('/api/auth/login', {
+        const response = await fetch('/api/auth/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email: userData.email, password: userData.password }),
         });
+        if (!response.ok) throw new Error('Account was created, but sign-in failed.');
       } catch (err) {
         console.warn('Auto-session signin on signup error:', err);
+        throw err;
       }
     }
 
@@ -546,19 +503,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [profiles, saveCurrentUser]);
 
   // Update profile details and/or avatar photo
-  const updateProfile = useCallback((profileId: string, updates: Partial<Profile>) => {
+  const updateProfile = useCallback(async (profileId: string, updates: Partial<Profile>) => {
     const normalizedUpdates = {
       ...updates,
       ...(updates.phone !== undefined ? { phone: formatPhoneNumber(updates.phone) } : {}),
       ...(updates.ic_or_oku_number !== undefined ? { ic_or_oku_number: formatICNumber(updates.ic_or_oku_number) } : {}),
     };
 
+    const existing = profiles.find(profile => profile.id === profileId)
+      || (currentUser?.id === profileId ? currentUser : null);
+    if (!existing) return false;
+    if (currentUser?.role !== 'admin') {
+      delete normalizedUpdates.role;
+      delete normalizedUpdates.is_approved;
+      delete normalizedUpdates.driver_status;
+      delete normalizedUpdates.assigned_vehicle_plate;
+      delete normalizedUpdates.notes;
+      delete normalizedUpdates.password_hash;
+    }
+    const payload = currentUser?.role === 'admin'
+      ? { ...existing, ...normalizedUpdates }
+      : { id: profileId, ...normalizedUpdates };
+    if (!(await dbUpsertProfile(payload))) return false;
+
     setProfiles(prevProfiles => {
       const updated = prevProfiles.map(p => {
         if (p.id === profileId) {
           const merged = { ...p, ...normalizedUpdates };
-          // Persist to Supabase asynchronously
-          dbUpsertProfile(merged).catch(err => console.warn('Supabase updateProfile error', err));
           return merged;
         }
         return p;
@@ -583,7 +554,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return prevUser;
     });
-  }, []);
+    return true;
+  }, [profiles, currentUser]);
 
   // Administrator permanently deletes a user or driver account
   const deleteProfile = useCallback(async (profileId: string): Promise<boolean> => {
@@ -866,30 +838,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [saveCurrentUser]);
 
   // Create Transit Booking
-  const createBooking = useCallback(async (data: {
-    appointment_time: string;
-    assigned_space: AssignedSpace | string;
-    pickup_address: string;
-    hospital_name: string;
-    clinic_department: string;
-    mobility_type: MobilityType;
-    date?: string;
-    destination_coordinates?: { lat: number; lon: number };
-    destination_verified?: boolean;
-    passenger_name?: string;
-    oku_id?: string;
-    phone?: string;
-    journey_type?: 'outbound' | 'return';
-    linked_booking_id?: string;
-  }): Promise<TransitBooking> => {
-    if (data.date && isDateBlockedByMaintenance(data.date)) {
-      throw new Error('Transit bookings are unavailable on this date because the van is under scheduled maintenance.');
+  const createBooking = useCallback(async (data: BookingInput, returnData?: BookingInput): Promise<TransitBooking> => {
+    for (const leg of returnData ? [data, returnData] : [data]) {
+      if (leg.date && (isDateBlockedByMaintenance(leg.date) || isDateBlockedByLeave(leg.date))) {
+        throw new Error('Transit bookings are unavailable on this date.');
+      }
     }
     // Find active AND approved driver if one exists in the roster
     const activeDriver = profiles.find(p => p.role === 'driver' && p.is_approved !== false && p.driver_status !== 'on_leave');
 
-    const newBooking: TransitBooking = {
-      id: `bk-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    const buildBooking = (data: BookingInput): TransitBooking => ({
+      id: `bk-${crypto.randomUUID()}`,
       passenger_id: currentUser?.id || 'guest',
       passenger_name: data.passenger_name || currentUser?.full_name || 'Passenger',
       oku_id: formatICNumber(data.oku_id || currentUser?.ic_or_oku_number || ''),
@@ -922,18 +881,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       destination_verified: data.destination_verified ?? Boolean(data.destination_coordinates),
       timestamps: {
         requested: new Date().toISOString(),
+        ...(data.linked_booking_id ? { linked_booking_id: data.linked_booking_id } : {}),
       },
       created_at: new Date().toISOString(),
-    };
+    });
 
-    const updated = [newBooking, ...bookings];
-    saveBookings(updated);
+    const outbound = buildBooking(data);
+    const newBookings = returnData
+      ? [outbound, buildBooking({ ...returnData, journey_type: 'return', linked_booking_id: outbound.id })]
+      : [outbound];
+    if (isSupabaseConfigured() && !(await dbInsertBookings(newBookings))) {
+      throw new Error('Could not save transit bookings.');
+    }
 
-    // Persist to Supabase if live
-    await dbInsertBooking(newBooking);
-
-    return newBooking;
-  }, [currentUser, profiles, bookings, saveBookings]);
+    setBookings(previous => {
+      const next = [...newBookings, ...previous.filter(booking => !newBookings.some(saved => saved.id === booking.id))];
+      try { localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(next)); } catch {}
+      return next;
+    });
+    return outbound;
+  }, [currentUser, profiles, vehicles, isDateBlockedByMaintenance, isDateBlockedByLeave]);
 
   // Update Booking Status
   const updateBookingStatus = useCallback((bookingId: string, newStatus: TransitStatus) => {
@@ -1024,7 +991,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return b;
     });
     saveBookings(updated);
-    dbUpdateBooking(bookingId, { rating, rating_feedback: feedback }).catch(err => console.warn(err));
+    dbUpdateBooking(bookingId, { rating, rating_feedback: feedback, timestamps: updated.find(b => b.id === bookingId)?.timestamps }).catch(err => console.warn(err));
   }, [bookings, saveBookings]);
 
   const recordDonation = useCallback((bookingId: string, amount: number, method: 'cash' | 'qr') => {

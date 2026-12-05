@@ -9,12 +9,35 @@ import { useLanguage } from '@/context/LanguageContext';
 
 export default function LoginPage() {
   const router = useRouter();
-  const { currentUser, isLoaded, login, switchRole } = useApp();
+  const { currentUser, isLoaded, login } = useApp();
   const { t } = useLanguage();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isRecovery, setIsRecovery] = useState(false);
+  const [recoverySent, setRecoverySent] = useState(false);
+
+  async function requestReset(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    setErrorMsg('');
+    try {
+      const response = await fetch('/api/auth/password-reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      if (!response.ok) throw new Error('Request failed');
+      setRecoverySent(true);
+    } catch {
+      setErrorMsg('Could not request a reset. Check the email and try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
 
   // If already logged in, redirect directly to dashboard
   useEffect(() => {
@@ -39,6 +62,9 @@ export default function LoginPage() {
       setErrorMsg(t('auth.enterPassword', 'Please enter your password.'));
       return;
     }
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    setErrorMsg('');
     try {
       const result = await login(email, password);
       if (result.success) {
@@ -55,28 +81,26 @@ export default function LoginPage() {
         const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
         const redirectParam = searchParams?.get('redirect');
 
-        if (redirectParam && redirectParam.startsWith('/')) {
+        let destination = role === 'admin' ? '/admin' : role === 'driver' ? '/driver' : '/portal';
+        if (redirectParam && redirectParam.startsWith('/') && !redirectParam.startsWith('//')) {
           const isAdminPath = redirectParam.startsWith('/admin');
           const isDriverPath = redirectParam.startsWith('/driver');
-          if (isAdminPath && role !== 'admin') {
-            router.push(role === 'driver' ? '/driver' : '/portal');
-          } else if (isDriverPath && role !== 'driver' && role !== 'admin') {
-            router.push('/portal');
-          } else {
-            router.push(redirectParam);
+          if ((!isAdminPath || role === 'admin') &&
+              (!isDriverPath || role === 'driver' || role === 'admin')) {
+            destination = redirectParam;
           }
-        } else if (role === 'admin') {
-          router.push('/admin');
-        } else if (role === 'driver') {
-          router.push('/driver');
-        } else {
-          router.push('/portal');
         }
+        // Reload the provider so protected data is fetched with the new cookie.
+        window.location.assign(destination);
       } else {
         if (result.error === 'invalid_password') {
           setErrorMsg(t('auth.invalidPassword', 'Incorrect password. Please try again.'));
         } else if (result.error === 'account_not_found') {
           setErrorMsg(t('auth.accountNotFound', 'Account not found with this email. Please create an account.'));
+        } else if (result.error === 'password_not_set') {
+          setErrorMsg('This account does not have a password yet. Please contact an administrator to set one.');
+        } else if (result.error === 'server_error') {
+          setErrorMsg(t('auth.errorSignIn', 'Unable to sign in. Please try again shortly.'));
         } else if (result.error?.includes('wait') || result.error === 'too_many_attempts') {
           setErrorMsg(result.error);
         } else {
@@ -85,6 +109,8 @@ export default function LoginPage() {
       }
     } catch {
       setErrorMsg(t('auth.errorSignIn', 'Unable to sign in. Please check your network and credentials.'));
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -132,7 +158,24 @@ export default function LoginPage() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        {isRecovery ? (
+          <form onSubmit={requestReset} className="space-y-4">
+            {recoverySent ? <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">
+              If this email is registered, an admin will review your request and contact the phone number on your profile.
+            </p> : <>
+              <label className="grid gap-1.5 text-sm font-semibold">Account email
+                <input type="email" autoComplete="email" required maxLength={254} value={email}
+                  onChange={event => setEmail(event.target.value)} className="apple-input" />
+              </label>
+              <button disabled={isSubmitting} className="w-full rounded-xl bg-slate-800 p-3 text-sm font-semibold text-white disabled:opacity-50">
+                {isSubmitting ? 'Requesting…' : 'Request password reset'}
+              </button>
+            </>}
+            <button type="button" disabled={isSubmitting} onClick={() => {
+              setIsRecovery(false); setRecoverySent(false); setErrorMsg('');
+            }} className="text-sm font-semibold text-neutral-700 hover:underline">Back to sign in</button>
+          </form>
+        ) : <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-xs font-semibold text-neutral-700 mb-1.5">
               {t('auth.email', 'Email Address')}
@@ -152,9 +195,11 @@ export default function LoginPage() {
               <label className="block text-xs font-semibold text-neutral-700">
                 {t('auth.password', 'Password')}
               </label>
-              <a href="#" className="text-xs font-semibold text-neutral-500 hover:text-black">
+              <button type="button" disabled={isSubmitting} onClick={() => {
+                setIsRecovery(true); setPassword(''); setErrorMsg('');
+              }} className="text-xs font-semibold text-neutral-500 hover:text-black">
                 {t('auth.forgot', 'Forgot?')}
-              </a>
+              </button>
             </div>
             <input
               type="password"
@@ -170,12 +215,14 @@ export default function LoginPage() {
           <div className="pt-2">
             <button
               type="submit"
+              disabled={isSubmitting}
+              aria-busy={isSubmitting}
               className="w-full py-3.5 rounded-2xl bg-[#F37021] hover:bg-[#D9530F] text-white font-extrabold text-sm shadow-md transition-all active:scale-[0.99] tap-target"
             >
-              {t('auth.signIn', 'Sign In')}
+              {isSubmitting ? t('auth.signingIn', 'Signing in…') : t('auth.signIn', 'Sign In')}
             </button>
           </div>
-        </form>
+        </form>}
 
         <div className="mt-6 text-center text-xs text-neutral-600">
           <span>{t('auth.noAccount', "Don't have an account?")} </span>

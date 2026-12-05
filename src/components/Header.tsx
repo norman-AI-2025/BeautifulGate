@@ -79,19 +79,17 @@ export const Header: React.FC = () => {
                   <p className="text-xs font-black text-neutral-900 leading-tight group-hover:text-[#F37021] transition-colors">
                     {currentUser.full_name}
                   </p>
-                  <div className="flex items-center justify-end gap-1.5 mt-0.5">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">
-                      {currentUser.role === 'customer'
-                        ? t('auth.beneficiaryRole', 'Beneficiary')
-                        : currentUser.role === 'driver'
-                        ? t('auth.driverStaffRole', 'Driver')
-                        : t('nav.supervisorRole', 'Supervisor')}
-                    </span>
-                    <span className="text-neutral-300">•</span>
-                    <span className="text-[10px] font-mono text-neutral-500">
-                      {formatICNumber(currentUser.ic_or_oku_number)}
-                    </span>
-                  </div>
+                  {currentUser.role !== 'customer' && currentUser.role !== 'driver' && (
+                    <div className="flex items-center justify-end gap-1.5 mt-0.5">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+                        {t('nav.supervisorRole', 'Supervisor')}
+                      </span>
+                      <span className="text-neutral-300">•</span>
+                      <span className="text-[10px] font-mono text-neutral-500">
+                        {formatICNumber(currentUser.ic_or_oku_number)}
+                      </span>
+                    </div>
+                  )}
                 </div>
               </button>
             </div>

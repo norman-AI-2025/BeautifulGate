@@ -6,35 +6,26 @@ import { createPortal } from 'react-dom';
 import Image from 'next/image';
 import { useApp } from '@/context/AppContext';
 import { useLanguage } from '@/context/LanguageContext';
-import { ProfileModal } from '@/components/ProfileModal';
-import { UserAvatar } from '@/components/UserAvatar';
 import { 
   Phone, 
   MessageSquare, 
   MapPin, 
   Building2, 
-  Car, 
   ChevronRight, 
   ChevronLeft,
   ChevronDown, 
   Navigation, 
   CheckCircle2, 
   CheckCheck, 
-  Armchair, 
-  Accessibility, 
   Clock, 
   RotateCcw, 
   HeartHandshake, 
   Banknote, 
-  Calendar, 
-  CalendarDays, 
   AlertCircle, 
   Users, 
   Check, 
-  Camera, 
   X,
-  Sparkles,
-  Star
+  Sparkles
 } from 'lucide-react';
 import { TransitBooking, TransitStatus } from '@/types';
 
@@ -182,12 +173,9 @@ export default function DriverPage() {
     updateBookingStatus, 
     currentUser, 
     profiles, 
-    vehicles,
-    driverLeaves, 
-    requestDriverLeave, 
     isDateBlockedByLeave,
     verifyDonation,
-    getDriverRating
+    requestDriverLeave
   } = useApp();
   const { t, language } = useLanguage();
 
@@ -206,38 +194,45 @@ export default function DriverPage() {
   const [viewMode, setViewMode] = useState<'selected_day' | 'week'>('selected_day');
   const [weekDaysList, setWeekDaysList] = useState<WeekDayItem[]>([]);
   const [selectedYmd, setSelectedYmd] = useState<string>('');
-  const [leaveDate, setLeaveDate] = useState<string>('');
-  const [isProfileModalOpen, setIsProfileModalOpen] = useState<boolean>(false);
-  const [isLeaveModalOpen, setIsLeaveModalOpen] = useState<boolean>(false);
+  const [calendarMonth, setCalendarMonth] = useState<Date | null>(null);
+  const [isLeaveModalOpen, setIsLeaveModalOpen] = useState(false);
+  const [leaveDate, setLeaveDate] = useState('');
+  const [leaveReason, setLeaveReason] = useState('');
+  const [leaveSubmitted, setLeaveSubmitted] = useState(false);
+  const [leaveError, setLeaveError] = useState('');
+  const [leaveCalendarMonth, setLeaveCalendarMonth] = useState<Date | null>(null);
   const [cashDonationModalBooking, setCashDonationModalBooking] = useState<TransitBooking | null>(null);
+  const [expandedJobIds, setExpandedJobIds] = useState<Set<string>>(new Set());
 
   // Sync with client-side date and weekOffset dynamically
   useEffect(() => {
     const liveWeek = generateWeekDays(weekOffset);
     setWeekDaysList(liveWeek);
     const todayItem = liveWeek.find(d => d.isToday);
-    if (weekOffset === 0 && todayItem) {
-      setSelectedYmd(todayItem.ymd);
-      setLeaveDate(todayItem.ymd);
-    } else if (liveWeek.length > 0) {
-      const existsInWeek = liveWeek.some(d => d.ymd === selectedYmd);
-      if (!existsInWeek) {
-        setSelectedYmd(liveWeek[0].ymd);
-        setLeaveDate(liveWeek[0].ymd);
-      }
-    }
+    const defaultDay = todayItem ?? liveWeek[0];
+    setSelectedYmd(day => liveWeek.some(d => d.ymd === day) ? day : defaultDay.ymd);
   }, [weekOffset]);
+
+  useEffect(() => {
+    if (!leaveDate && selectedYmd) setLeaveDate(selectedYmd);
+  }, [selectedYmd, leaveDate]);
+
+  const submitLeaveRequest = async () => {
+    if (!leaveDate) return;
+    try {
+      setLeaveError('');
+      await requestDriverLeave({ date: leaveDate, reason: leaveReason.trim() || undefined });
+      setLeaveSubmitted(true);
+    } catch (error) {
+      setLeaveError(error instanceof Error ? error.message : 'Unable to submit leave request.');
+    }
+  };
 
   // Driver profile being viewed/edited
   const driverProfile = useMemo(() => {
     if (currentUser?.role === 'driver') return currentUser;
     return profiles.find(p => p.role === 'driver') || currentUser;
   }, [currentUser, profiles]);
-
-  // Driver rating from real passenger reviews across app
-  const driverRating = useMemo(() => {
-    return getDriverRating(driverProfile?.full_name || '');
-  }, [getDriverRating, driverProfile]);
 
   // AUTO-POPUP FOR DRIVER: Cash collection notice
   const pendingCashDonationBooking = useMemo(() => {
@@ -254,9 +249,6 @@ export default function DriverPage() {
       setCashDonationModalBooking(pendingCashDonationBooking);
     }
   }, [pendingCashDonationBooking, cashDonationModalBooking]);
-  const [leaveReason, setLeaveReason] = useState<string>('');
-  const [leaveSubmitted, setLeaveSubmitted] = useState<boolean>(false);
-  const [leaveError, setLeaveError] = useState<string>('');
 
   // Approved bookings assigned to driver or all unassigned/driver runs
   const allJohanApprovedBookings = useMemo(() => {
@@ -267,15 +259,15 @@ export default function DriverPage() {
     );
   }, [bookings, driverProfile, currentUser]);
 
-  // Counts of approved bookings per day in the upcoming week
+  // Share the same per-day ride counts across the week strip and month picker.
   const dayRunsCountMap = useMemo(() => {
     const map = new Map<string, number>();
-    weekDaysList.forEach((d) => {
-      const count = allJohanApprovedBookings.filter(b => normalizeDateToYMD(b.date) === d.ymd).length;
-      map.set(d.ymd, count);
+    allJohanApprovedBookings.forEach(booking => {
+      const ymd = normalizeDateToYMD(booking.date);
+      map.set(ymd, (map.get(ymd) ?? 0) + 1);
     });
     return map;
-  }, [allJohanApprovedBookings, weekDaysList]);
+  }, [allJohanApprovedBookings]);
 
   // =========================================================================
   // UNIFIED STREAM OF DRIVER JOBS (COMPLETED, CURRENT, AND UPCOMING)
@@ -570,78 +562,9 @@ export default function DriverPage() {
 
   return (
     <div className="min-h-screen bg-[#f8fafc] text-neutral-900 pb-36">
-      {/* Driver Mobile Header */}
-      <div className="bg-gradient-to-r from-neutral-950 via-stone-900 to-orange-950 text-white shadow-md sticky top-0 z-30">
-        <div className="max-w-xl mx-auto px-4 py-3.5 sm:px-6">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#F37021] text-white font-black shadow-sm">
-                <Car className="h-5 w-5" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h1 className="text-base font-extrabold">{t('driver.title', 'Driver Console')}</h1>
-                  <span className="rounded-md bg-[#F37021] text-white px-2 py-0.5 text-xs font-mono font-black">
-                    {vehicles?.[0]?.plate || driverProfile?.assigned_vehicle_plate || 'NDC 9751'}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              {/* Leave Button */}
-              <button
-                type="button"
-                onClick={() => {
-                  setLeaveSubmitted(false);
-                  setLeaveError('');
-                  setIsLeaveModalOpen(true);
-                }}
-                className="px-3 py-1.5 rounded-xl bg-orange-500/20 hover:bg-[#F37021] text-orange-200 hover:text-white border border-orange-400/40 text-xs font-black transition-all tap-target shadow-xs cursor-pointer"
-              >
-                <span>{language === 'zh' ? '请假' : language === 'ms' ? 'Cuti' : 'Leave'}</span>
-              </button>
-
-              {/* Driver Profile Button */}
-              <button
-                type="button"
-                onClick={() => setIsProfileModalOpen(true)}
-                className="flex items-center gap-2 p-1 sm:px-2 rounded-2xl bg-white/10 hover:bg-white/20 transition-all tap-target text-left group cursor-pointer"
-                title={t('profile.editDriverProfile', 'Edit Driver Profile & Photo')}
-              >
-                <div className="relative group shrink-0">
-                  <UserAvatar
-                    src={driverProfile?.avatar_url}
-                    name={driverProfile?.full_name || 'Driver'}
-                    size={36}
-                    className="rounded-xl border border-orange-400 shadow-xs"
-                  />
-                  <div className="absolute inset-0 rounded-xl bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                    <Camera className="h-3.5 w-3.5 text-white" />
-                  </div>
-                </div>
-
-                <div className="text-left hidden xs:block pr-1">
-                  <div className="flex items-center gap-1.5">
-                    <p className="text-xs font-black text-white leading-tight group-hover:text-orange-200 transition-colors">
-                      {driverProfile?.full_name || t('nav.driverRole', 'Driver')}
-                    </p>
-                    <span className="inline-flex items-center gap-0.5 text-[10px] font-black bg-amber-400 text-neutral-950 px-1.5 py-0.2 rounded-full shadow-xs">
-                      <Star className="h-2.5 w-2.5 fill-current" />
-                      <span>{driverRating.display}</span>
-                    </span>
-                  </div>
-                  <p className="text-[10px] text-orange-200 font-bold">
-                    {t('profile.edit', 'Edit Profile')} • {driverRating.count > 0 ? `${driverRating.count} reviews` : 'Initial 5.0 ★'}
-                  </p>
-                </div>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
       <main className="max-w-xl mx-auto px-4 pt-5 sm:px-6 space-y-6">
+        <div>
+        </div>
         {/* PENDING APPROVAL WARNING NOTICE */}
         {driverProfile && driverProfile.is_approved === false && (
           <div className="rounded-xl border border-amber-300 bg-amber-50/80 p-4 shadow-xs space-y-1.5">
@@ -659,71 +582,104 @@ export default function DriverPage() {
         {/* UPCOMING DAYS THIS WEEK CALENDAR BAR                           */}
         {/* ============================================================== */}
         <div className="rounded-2xl border border-neutral-200 bg-white p-4 sm:p-5 shadow-xs space-y-3.5">
-          {/* Week Navigation Header */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 pb-3">
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setWeekOffset(w => w - 1)}
-                className="p-1.5 rounded-lg border border-neutral-200 hover:bg-neutral-100 text-neutral-600 transition-colors tap-target cursor-pointer"
-                title="Previous Week"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setWeekOffset(w => w + 1)}
-                className="p-1.5 rounded-lg border border-neutral-200 hover:bg-neutral-100 text-neutral-600 transition-colors tap-target cursor-pointer"
-                title="Next Week"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-              <span className="text-xs sm:text-sm font-bold text-neutral-800 ml-1">
-                {weekDaysList.length > 0 && `${weekDaysList[0].dateNum} – ${weekDaysList[6].dateNum} ${weekDaysList[6].ymd.split('-')[0]}`}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2">
-              {weekOffset !== 0 ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setWeekOffset(0);
-                    const todayItem = generateWeekDays(0).find(d => d.isToday);
-                    if (todayItem) setSelectedYmd(todayItem.ymd);
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-orange-100 hover:bg-orange-200 text-[#F37021] text-xs font-black transition-colors cursor-pointer"
-                >
-                  {t('driver.thisWeek', 'Current Week')}
-                </button>
-              ) : (
-                <span className="text-[10px] font-black uppercase tracking-wider text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md">
-                  {t('driver.activeWeek', 'This Week')}
-                </span>
-              )}
-            </div>
-          </div>
 
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-orange-50 text-[#F37021] border border-orange-200/60 shadow-xs">
-                <CalendarDays className="h-4 w-4" />
-              </div>
-              <div>
-                <h3 className="text-xs sm:text-sm font-bold text-neutral-900">
-                  {t('driver.upcomingWeekCalendar', 'Transit Schedule & Week Days')}
-                </h3>
-                <p className="text-[11px] text-neutral-500 font-medium">
-                  {t('driver.tapDayToScroll', 'Tap any day to view and jump directly to its dispatch runs.')}
-                </p>
-              </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                aria-expanded={calendarMonth !== null}
+                onClick={() => setCalendarMonth(calendarMonth ? null : new Date(`${selectedYmd || generateWeekDays()[0].ymd}T00:00:00`))}
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-orange-200 bg-orange-50 px-3 text-sm font-semibold text-orange-900 transition-colors hover:bg-orange-100"
+              >
+                {t('driver.selectDate', 'Select date')}
+                <ChevronDown aria-hidden="true" className={`size-4 motion-safe:transition-transform ${calendarMonth ? 'rotate-180' : ''}`} />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLeaveSubmitted(false);
+                  setLeaveError('');
+                  setLeaveCalendarMonth(new Date(`${leaveDate || selectedYmd || generateWeekDays()[0].ymd}T00:00:00`));
+                  setIsLeaveModalOpen(true);
+                }}
+                className="inline-flex min-h-11 items-center rounded-xl border border-orange-200 bg-orange-50 px-3 text-sm font-semibold text-orange-900 transition-colors hover:bg-orange-100"
+              >
+                {t('driver.takeLeave', 'Take leave')}
+              </button>
             </div>
 
-            <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-lg bg-neutral-900 text-white shadow-xs shrink-0 tabular-nums">
-              {allDriverJobs.filter(j => weekDaysList.some(d => d.ymd === j.ymd)).length} {t('driver.totalRuns', 'Runs')}
-            </span>
           </div>
 
+          {calendarMonth && (() => {
+            const year = calendarMonth.getFullYear();
+            const month = calendarMonth.getMonth();
+            const firstWeekday = new Date(year, month, 1).getDay();
+            const dayCount = new Date(year, month + 1, 0).getDate();
+            const locale = language === 'zh' ? 'zh-CN' : language === 'ms' ? 'ms-MY' : 'en-GB';
+            const today = generateWeekDays().find(day => day.isToday)?.ymd;
+
+            return (
+              <div className="space-y-3 rounded-2xl border-2 border-[#F37021] bg-white p-4 shadow-xl">
+                <div className="flex items-center justify-between border-b border-neutral-200 pb-2">
+                  <span className="text-sm font-extrabold">
+                    {calendarMonth.toLocaleDateString(locale, { month: 'long', year: 'numeric' })}
+                  </span>
+                  <div className="flex gap-1">
+                    <button type="button" aria-label="Previous month" className="grid size-11 place-items-center rounded-lg hover:bg-neutral-100" onClick={() => setCalendarMonth(new Date(year, month - 1, 1))}>
+                      <ChevronLeft className="size-4" />
+                    </button>
+                    <button type="button" aria-label="Next month" className="grid size-11 place-items-center rounded-lg hover:bg-neutral-100" onClick={() => setCalendarMonth(new Date(year, month + 1, 1))}>
+                      <ChevronRight className="size-4" />
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-7 gap-1 text-center text-xs font-bold text-neutral-500">
+                  {Array.from({ length: 7 }, (_, index) => (
+                    <span key={index}>{new Date(2024, 0, 7 + index).toLocaleDateString(locale, { weekday: 'short' })}</span>
+                  ))}
+                </div>
+                <div className="grid grid-cols-7 gap-1">
+                  {Array.from({ length: firstWeekday }, (_, index) => <span key={`blank-${index}`} aria-hidden="true" />)}
+                  {Array.from({ length: dayCount }, (_, index) => {
+                    const day = index + 1;
+                    const ymd = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                    const rides = dayRunsCountMap.get(ymd) ?? 0;
+                    const rideLabel = language === 'zh' ? `${rides} 趟`
+                      : language === 'ms' ? `${rides} perjalanan`
+                      : `${rides} ${rides === 1 ? 'ride' : 'rides'}`;
+                    return (
+                      <button
+                        key={ymd}
+                        type="button"
+                        aria-label={`${formatDisplayDate(ymd, language)}, ${rideLabel}`}
+                        aria-current={ymd === today ? 'date' : undefined}
+                        aria-pressed={ymd === selectedYmd}
+                        className="group flex min-h-11 flex-col items-center justify-center rounded-xl border border-transparent text-xs font-bold transition-colors hover:border-orange-400 hover:bg-orange-50 aria-[current=date]:border-orange-300 aria-[current=date]:bg-orange-100 aria-pressed:bg-orange-700 aria-pressed:text-white aria-pressed:hover:bg-orange-800"
+                        onClick={() => {
+                          const currentMonday = generateWeekDays()[0].ymd;
+                          const daysFromMonday = (Date.parse(ymd) - Date.parse(currentMonday)) / 86_400_000;
+                          setWeekOffset(Math.floor(daysFromMonday / 7));
+                          setSelectedYmd(ymd);
+                          setViewMode('week');
+                          setCalendarMonth(null);
+                        }}
+                      >
+                        <span>{day}</span>
+                        {rides > 0 ? (
+                          <span
+                            aria-hidden="true"
+                            className="mt-0.5 min-w-4 rounded-full border border-emerald-300 bg-emerald-50 px-1 text-[10px] font-bold leading-4 tabular-nums text-emerald-700 group-aria-pressed:border-white/70 group-aria-pressed:bg-white/20 group-aria-pressed:text-white"
+                          >
+                            {rides}
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
           {/* 7-Day Calendar Strip */}
           <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
             {weekDaysList.map((d) => {
@@ -864,31 +820,9 @@ export default function DriverPage() {
           </div>
 
           {displayedJobs.length === 0 ? (
-            <div className="rounded-2xl border border-neutral-200 bg-white p-8 text-center space-y-3 shadow-xs">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-neutral-100 text-neutral-400 mx-auto">
-                <Car className="h-6 w-6 text-neutral-400" />
-              </div>
-              <h3 className="text-sm font-bold text-neutral-900">
-                {viewMode === 'selected_day' 
-                  ? `No Scheduled Missions on ${formatDisplayDate(selectedYmd, language)}`
-                  : t('driver.noJobsFound', 'No Scheduled Missions Found')}
-              </h3>
-              <p className="text-xs text-neutral-500 font-medium max-w-sm mx-auto">
-                {viewMode === 'selected_day'
-                  ? 'There are no active or upcoming transit missions on this day. Switch to Entire Week view or select another day.'
-                  : t('driver.noJobsDesc', 'There are no active or upcoming transit missions assigned. Check back later or notify the Beautiful Gate Seremban transport supervisor.')}
-              </p>
-              {viewMode === 'selected_day' && allDriverJobs.filter(j => weekDaysList.some(d => d.ymd === j.ymd)).length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setViewMode('week')}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-orange-50 border border-orange-200 text-[#F37021] text-xs font-bold hover:bg-orange-100 transition-colors cursor-pointer"
-                >
-                  <Calendar className="h-3.5 w-3.5" />
-                  <span>View All {allDriverJobs.filter(j => weekDaysList.some(d => d.ymd === j.ymd)).length} Runs This Week</span>
-                </button>
-              )}
-            </div>
+            <p className="rounded-2xl border border-neutral-200 bg-white p-8 text-center text-sm font-bold text-neutral-900 shadow-xs">
+              {t('driver.noJobsFound', 'No scheduled job')}
+            </p>
           ) : (
             <div className="space-y-6 pt-2">
               {displayedJobs.map((job) => {
@@ -899,7 +833,7 @@ export default function DriverPage() {
                 // Container Styling:
                 // - ONLY the current job gets glowing green outline (even if driver scrolls back to completed job, completed never gets green glow)
                 // - Completed & centered (scrolled back): clear, unblurred with neutral border
-                // - Completed & not centered: faded & blurred
+                // - Completed & not centered: readable with a subtle border
                 // - Upcoming: clean, crisp, neutral border
                 let containerStyle = '';
                 if (isCurrentJob) {
@@ -909,8 +843,8 @@ export default function DriverPage() {
                     // Scrolled back to completed job: unblurred, clear, but standard neutral border (NEVER glowing green)
                     containerStyle = 'border border-neutral-300 bg-white opacity-100 blur-0 scale-100 shadow-xs z-10';
                   } else {
-                    // Normal completed: faded and blurred
-                    containerStyle = 'border border-neutral-200 bg-neutral-100/75 opacity-40 blur-[1.5px] scale-[0.98] cursor-pointer hover:opacity-75 z-10';
+                    // Keep completed trip details readable when not focused.
+                    containerStyle = 'border border-neutral-200 bg-white shadow-xs z-10';
                   }
                 } else {
                   // Upcoming jobs
@@ -918,6 +852,9 @@ export default function DriverPage() {
                 }
 
                 return (
+                  (() => {
+                    const isExpanded = isCurrentJob || expandedJobIds.has(job.id);
+                    return (
                   <div
                     key={job.id}
                     id={`job-${job.id}`}
@@ -926,6 +863,13 @@ export default function DriverPage() {
                       else jobRefs.current.delete(job.id);
                     }}
                     onClick={() => {
+                      if (!isCurrentJob && !isCompleted) {
+                        setExpandedJobIds(previous => {
+                          const next = new Set(previous);
+                          if (next.has(job.id)) next.delete(job.id); else next.add(job.id);
+                          return next;
+                        });
+                      }
                       // Tap any container (e.g. faded completed one) to scroll it to center and make it clear
                       if (!isCentered) {
                         const el = jobRefs.current.get(job.id);
@@ -933,19 +877,19 @@ export default function DriverPage() {
                         setCenteredJobId(job.id);
                       }
                     }}
-                    className={`relative rounded-2xl p-5 sm:p-6 transition-all duration-200 ease-out space-y-4 ${containerStyle}`}
+                    className={`relative overflow-hidden rounded-3xl transition-colors duration-200 ${containerStyle}`}
                   >
                     {/* Job Header */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-100 pb-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-orange-100 bg-linear-to-br from-orange-50 via-amber-50/60 to-white px-4 py-4 sm:px-5">
                       <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-col items-start gap-1">
                           {/* Date Badge */}
-                          <span className="text-xs font-semibold text-neutral-800 bg-neutral-100 border border-neutral-200 px-2 py-0.5 rounded-lg tabular-nums">
+                          <span className="order-2 text-sm text-neutral-700">
                             {formatDisplayDate(job.date, language)}
                           </span>
 
                           {/* Time Slot */}
-                          <span className="font-mono text-xs sm:text-sm font-bold px-2.5 py-0.5 rounded-lg bg-orange-50 text-orange-950 border border-orange-200 shadow-xs tabular-nums">
+                          <span className="order-1 text-xl font-bold tracking-tight tabular-nums text-neutral-950">
                             {job.displayTime}
                           </span>
 
@@ -981,10 +925,8 @@ export default function DriverPage() {
                         </div>
 
                         {/* Customer count & Seat capacity */}
-                        <p className="text-[11px] font-semibold text-neutral-500 flex items-center gap-1.5 pt-0.5">
+                        <p className="text-sm font-medium text-neutral-600 pt-0.5">
                           <span>{job.paxCount} {job.paxCount === 1 ? t('driverManifest.customer', 'Customer') : t('driverManifest.customers', 'Customers')}</span>
-                          <span>·</span>
-                          <span>{job.paxCount} / 6 {t('driverManifest.seatsReserved', 'Seats Reserved')}</span>
                         </p>
                       </div>
 
@@ -995,25 +937,12 @@ export default function DriverPage() {
                             <CheckCircle2 className="h-3 w-3 text-emerald-600" />
                             {t('driver.completedSlot', 'Completed')}
                           </span>
-                        ) : isCurrentJob ? (
-                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-600 text-white flex items-center gap-1.5 shadow-xs">
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-200" />
-                            {language === 'zh'
-                              ? '当前行程'
-                              : language === 'ms'
-                              ? 'Tugas Semasa'
-                              : t('driver.currentJob', 'Current Job')}
-                          </span>
-                        ) : job.isActive ? (
+                        ) : isCurrentJob ? null : job.isActive ? (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide bg-[#F37021] text-white flex items-center gap-1 shadow-xs">
                             <span className="h-1.5 w-1.5 rounded-full bg-white/80" />
                             {t('driverManifest.inProgress', 'In Progress')}
                           </span>
-                        ) : (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                            {t('driverManifest.upcomingJob', 'Upcoming Job')}
-                          </span>
-                        )}
+                        ) : null}
 
                         {/* Collective Advance All Button if multiple pax */}
                         {job.paxCount > 1 && !isCompleted && (
@@ -1031,18 +960,30 @@ export default function DriverPage() {
                       </div>
                     </div>
 
+                    {!isExpanded && (
+                      <div className="space-y-2 px-4 py-4 sm:px-5">
+                        <p className="text-sm font-semibold text-neutral-900">
+                          {job.bookings[0]?.journey_type === 'return' ? t('admin.returnTrip', 'Return: Hospital → Home') : t('admin.goTrip', 'Go: Pickup → Hospital')}
+                        </p>
+                        <p className="break-words text-sm text-neutral-700">
+                          <span className="font-medium text-neutral-500">{t('driver.pickupAddress', 'Pickup address')}:</span>{' '}
+                          {job.bookings[0]?.pickup_address}
+                        </p>
+                      </div>
+                    )}
+
+                    {isExpanded && <>
                     {/* Passenger Manifest Cards inside this Job */}
-                    <div className="space-y-3.5">
+                    <div className="space-y-3.5 p-4 sm:p-5">
                       {job.bookings.map((booking) => {
                         const statusAction = getPassengerStatusAction(booking.status);
                         const StatusIcon = statusAction.icon;
-                        const isWheelchair = booking.assigned_space.toLowerCase().includes('wheelchair');
                         const cleanPhone = booking.phone.replace(/[^0-9]/g, '');
 
                         return (
                           <div
                             key={booking.id}
-                            className="rounded-2xl border border-neutral-200 bg-neutral-50/70 p-4 space-y-3 shadow-2xs hover:bg-white transition-colors"
+                            className="rounded-2xl border border-neutral-200 bg-white p-4 space-y-4 shadow-xs"
                           >
                             {/* Passenger Name & Assigned Seat */}
                             <div className="flex items-start justify-between gap-2 border-b border-neutral-200/60 pb-2.5">
@@ -1060,19 +1001,10 @@ export default function DriverPage() {
                                           ? 'bg-amber-100 text-amber-950 border-amber-300' 
                                           : 'bg-blue-100 text-blue-950 border-blue-300'
                                       }`}>
-                                        {isReturn ? t('admin.returnTrip', 'Return: Hospital → Home') : t('admin.goTrip', 'Go: Home → Hospital')}
+                                        {isReturn ? t('admin.returnTrip', 'Return: Hospital → Home') : t('admin.goTrip', 'Go: Pickup → Hospital')}
                                       </span>
                                     );
                                   })()}
-
-                                  <span className="inline-flex items-center gap-1 font-mono text-xs font-bold px-2 py-0.5 rounded-md bg-orange-50 text-orange-950 border border-orange-200">
-                                    {isWheelchair ? (
-                                      <Accessibility className="h-3.5 w-3.5 text-[#F37021]" />
-                                    ) : (
-                                      <Armchair className="h-3.5 w-3.5 text-[#F37021]" />
-                                    )}
-                                    {booking.assigned_space}
-                                  </span>
 
                                   {/* Cash or QR donation tag */}
                                   {booking.donation && (
@@ -1104,7 +1036,7 @@ export default function DriverPage() {
                                 </div>
                               </div>
 
-                              <span className={`text-[10px] font-mono font-extrabold uppercase px-2.5 py-1 rounded-md whitespace-nowrap ${
+                              {booking.status !== 'approved' && <span className={`text-[10px] font-mono font-extrabold uppercase px-2.5 py-1 rounded-md whitespace-nowrap ${
                                 booking.status === 'dropped_off'
                                   ? 'bg-emerald-100 text-emerald-900 border border-emerald-200'
                                   : booking.status === 'en_route_pickup' || booking.status === 'picked_up' || booking.status === 'en_route_hospital'
@@ -1112,16 +1044,16 @@ export default function DriverPage() {
                                   : 'bg-orange-100 text-orange-900'
                               }`}>
                                 {booking.status.replace(/_/g, ' ')}
-                              </span>
+                              </span>}
                             </div>
 
                             {/* Addresses with Navigation links */}
-                            <div className="space-y-2 text-xs">
+                            <div className="relative space-y-4 before:absolute before:top-4 before:bottom-5 before:left-3.5 before:border-l-2 before:border-dashed before:border-orange-200">
                               {/* Pickup */}
-                              <div className="flex items-start gap-2">
-                                <MapPin className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+                              <div className="relative flex items-start gap-3">
+                                <MapPin className="size-7 rounded-full border border-orange-200 bg-orange-50 p-1.5 text-orange-800 shrink-0" />
                                 <div className="flex-1">
-                                  <span className="text-[10px] font-extrabold uppercase text-emerald-800 tracking-wider block">
+                                  <span className="text-sm font-medium text-neutral-600 block">
                                     {t('driver.pickupAddress', 'Pickup Address')}
                                   </span>
                                   <a
@@ -1129,7 +1061,7 @@ export default function DriverPage() {
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     onClick={(e) => e.stopPropagation()}
-                                    className="text-xs font-bold text-neutral-900 hover:text-[#F37021] hover:underline leading-snug block mt-0.5"
+                                    className="break-words text-sm font-semibold text-neutral-950 hover:text-orange-800 hover:underline leading-snug block mt-0.5"
                                   >
                                     {booking.pickup_address}
                                   </a>
@@ -1137,18 +1069,18 @@ export default function DriverPage() {
                               </div>
 
                               {/* Destination */}
-                              <div className="flex items-start gap-2 pt-1 border-t border-neutral-200/50">
-                                <Building2 className="h-4 w-4 text-[#F37021] shrink-0 mt-0.5" />
+                              <div className="relative flex items-start gap-3">
+                                <Building2 className="size-7 rounded-full bg-orange-700 p-1.5 text-white shrink-0" />
                                 <div className="flex-1">
-                                  <span className="text-[10px] font-extrabold uppercase text-[#F37021] tracking-wider block">
-                                    {t('driver.destination', 'Destination')}
+                                  <span className="text-sm font-medium text-neutral-600 block">
+                                    {t('driver.dropOffAddress', 'Drop-off address')}
                                   </span>
                                   <a
                                     href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(booking.hospital_name)}`}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     onClick={(e) => e.stopPropagation()}
-                                    className="text-xs font-bold text-neutral-900 hover:text-[#F37021] hover:underline leading-snug block mt-0.5"
+                                    className="break-words text-sm font-semibold text-neutral-950 hover:text-orange-800 hover:underline leading-snug block mt-0.5"
                                   >
                                     {booking.hospital_name}
                                   </a>
@@ -1158,11 +1090,11 @@ export default function DriverPage() {
 
                             {/* Call, WhatsApp, and 4-Stage Status Advance Button */}
                             <div className="pt-1 space-y-2">
-                              <div className="grid grid-cols-2 gap-2">
+                              <div className="grid grid-cols-2 gap-2 rounded-2xl border border-emerald-100 bg-emerald-50/50 p-2.5">
                                 <a
                                   href={`tel:${booking.phone}`}
                                   onClick={(e) => e.stopPropagation()}
-                                  className="h-10 rounded-xl border border-neutral-200 bg-white hover:bg-neutral-100 text-neutral-900 font-extrabold text-xs flex items-center justify-center gap-1.5 tap-target shadow-2xs transition-all active:scale-[0.98]"
+                                  className="min-h-11 rounded-xl border border-emerald-200 bg-white hover:bg-emerald-100 text-emerald-950 font-semibold text-sm flex items-center justify-center gap-1.5 tap-target transition-colors"
                                 >
                                   <Phone className="h-4 w-4 text-emerald-600" />
                                   <span>{t('driver.call', 'Call')}</span>
@@ -1173,7 +1105,7 @@ export default function DriverPage() {
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   onClick={(e) => e.stopPropagation()}
-                                  className="h-10 rounded-xl border border-neutral-200 bg-white hover:bg-neutral-100 text-neutral-900 font-extrabold text-xs flex items-center justify-center gap-1.5 tap-target shadow-2xs transition-all active:scale-[0.98]"
+                                  className="min-h-11 rounded-xl border border-emerald-200 bg-white hover:bg-emerald-100 text-emerald-950 font-semibold text-sm flex items-center justify-center gap-1.5 tap-target transition-colors"
                                 >
                                   <MessageSquare className="h-4 w-4 text-emerald-600" />
                                   <span>{t('driver.whatsapp', 'WhatsApp')}</span>
@@ -1203,8 +1135,10 @@ export default function DriverPage() {
                           </div>
                         );
                       })}
-                    </div>
+                    </div></>}
                   </div>
+                    );
+                  })()
                 );
               })}
             </div>
@@ -1217,6 +1151,7 @@ export default function DriverPage() {
         <button
           type="button"
           onClick={() => {
+            setExpandedJobIds(new Set());
             const el = jobRefs.current.get(currentJob.id);
             if (el) {
               el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1236,127 +1171,47 @@ export default function DriverPage() {
         </button>
       )}
 
-      {/* Driver Profile Modal */}
-      {isProfileModalOpen && (
-        <ProfileModal
-          isOpen={isProfileModalOpen}
-          onClose={() => setIsProfileModalOpen(false)}
-          targetProfile={driverProfile}
-          mode="edit_self"
-        />
-      )}
-
-      {/* Driver Leave Request Modal */}
-      {isLeaveModalOpen && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in-50">
-          <div className="relative w-full max-w-md rounded-2xl bg-white border border-neutral-200 shadow-xl overflow-hidden">
-            <div className="bg-neutral-900 text-white p-5 sm:p-6 relative">
-              <button
-                type="button"
-                onClick={() => setIsLeaveModalOpen(false)}
-                className="absolute right-4 top-4 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-all tap-target cursor-pointer"
-                aria-label="Close"
-              >
-                <X className="h-4 w-4" />
-              </button>
-              <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500 text-white">
-                  {t('driver.staffDispatch', 'Staff Dispatch')}
-                </span>
-                <span className="font-mono text-xs text-amber-300 font-bold">
-                  {driverProfile?.full_name || t('nav.driverRole', 'Driver')}
-                </span>
-              </div>
-              <h2 className="text-lg font-bold text-white mt-1.5">
-                {t('driver.leaveModalTitle', 'Request Driver Leave')}
-              </h2>
-              <p className="text-xs text-neutral-300 mt-0.5">
-                {t('driver.leaveModalDesc', 'Submitted leaves require administrator approval before transit bookings are suspended')}
-              </p>
+      {isLeaveModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setIsLeaveModalOpen(false)}>
+          <div className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl" onClick={(event) => event.stopPropagation()}>
+            <div className="flex items-start justify-between border-b border-orange-100 bg-orange-50/60 px-6 py-5">
+              <h2 className="text-xl font-extrabold text-neutral-900">{t('driver.requestLeave', 'Request Driver Leave')}</h2>
+              <button type="button" aria-label="Close" onClick={() => setIsLeaveModalOpen(false)} className="grid size-8 place-items-center rounded-full text-neutral-500 hover:bg-white hover:text-neutral-900">×</button>
             </div>
-
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (!leaveDate) {
-                  setLeaveError(t('driver.selectDateError', 'Please select a valid date.'));
-                  return;
-                }
-                try {
-                  await requestDriverLeave({
-                    date: leaveDate,
-                    reason: leaveReason.trim() || t('driver.defaultLeaveReason', 'Driver Personal Leave'),
-                  });
-                  setLeaveSubmitted(true);
-                  setTimeout(() => {
-                    setIsLeaveModalOpen(false);
-                    setLeaveSubmitted(false);
-                    setLeaveReason('');
-                  }, 900);
-                } catch {
-                  setLeaveError(t('driver.submitLeaveError', 'Failed to submit leave request.'));
-                }
-              }}
-              className="p-5 sm:p-6 space-y-4"
-            >
-              {leaveError && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
-                  {leaveError}
+            {leaveSubmitted ? (
+              <div className="space-y-4 p-6 text-center">
+                <div className="mx-auto grid size-14 place-items-center rounded-full bg-emerald-500 text-2xl font-bold text-white">✓</div>
+                <h3 className="text-lg font-bold">{t('driver.leaveSubmitted', 'Leave request submitted')}</h3>
+                <button type="button" onClick={() => setIsLeaveModalOpen(false)} className="w-full rounded-xl bg-neutral-900 py-3 text-sm font-bold text-white">{t('common.done', 'Done')}</button>
+              </div>
+            ) : (
+              <div className="space-y-5 p-6">
+                <div>
+                  <label className="mb-2 block text-sm font-bold">{t('driver.leaveDate', 'Leave Date')}</label>
+                  <div className="rounded-2xl border border-neutral-200 bg-neutral-50 p-3">
+                    {leaveCalendarMonth && (() => {
+                      const year = leaveCalendarMonth.getFullYear();
+                      const month = leaveCalendarMonth.getMonth();
+                      const firstWeekday = new Date(year, month, 1).getDay();
+                      const dayCount = new Date(year, month + 1, 0).getDate();
+                      return <>
+                        <div className="mb-3 flex items-center justify-between">
+                          <span className="text-sm font-extrabold">{leaveCalendarMonth.toLocaleDateString(language === 'zh' ? 'zh-CN' : language === 'ms' ? 'ms-MY' : 'en-GB', { month: 'long', year: 'numeric' })}</span>
+                          <div className="flex gap-1"><button type="button" onClick={() => setLeaveCalendarMonth(new Date(year, month - 1, 1))} className="grid size-8 place-items-center rounded-lg hover:bg-white">‹</button><button type="button" onClick={() => setLeaveCalendarMonth(new Date(year, month + 1, 1))} className="grid size-8 place-items-center rounded-lg hover:bg-white">›</button></div>
+                        </div>
+                        <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-neutral-500">{Array.from({ length: 7 }, (_, index) => <span key={index}>{new Date(2024, 0, 7 + index).toLocaleDateString('en-GB', { weekday: 'short' })}</span>)}</div>
+                        <div className="mt-1 grid grid-cols-7 gap-1">{Array.from({ length: firstWeekday }, (_, index) => <span key={`empty-${index}`} />)}{Array.from({ length: dayCount }, (_, index) => { const day = index + 1; const ymd = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`; return <button key={ymd} type="button" onClick={() => setLeaveDate(ymd)} className={`min-h-9 rounded-lg text-xs font-bold transition-colors hover:bg-orange-100 ${leaveDate === ymd ? 'bg-orange-600 text-white hover:bg-orange-700' : ''}`}>{day}</button>; })}</div>
+                      </>;
+                    })()}
+                  </div>
                 </div>
-              )}
-
-              {leaveSubmitted && (
-                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
-                  {t('driver.leaveSubmittedSuccess', 'Leave request submitted successfully. Awaiting Administrator approval.')}
-                </div>
-              )}
-
-              <div>
-                <label className="text-xs font-semibold text-neutral-700 block mb-1">
-                  {t('driver.leaveDate', 'Leave Date')}
-                </label>
-                <input
-                  type="date"
-                  value={leaveDate}
-                  onChange={(e) => setLeaveDate(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-neutral-300 bg-neutral-50 focus:bg-white text-neutral-900 font-mono text-sm focus:outline-none focus:ring-1 focus:ring-[#F37021] transition-all"
-                  required
-                />
+                <div><label className="mb-2 block text-sm font-bold">{t('driver.leaveReason', 'Reason for Leave (Optional)')}</label><textarea value={leaveReason} onChange={(event) => setLeaveReason(event.target.value)} placeholder={t('driver.leaveReasonPlaceholder', 'e.g. Medical appointment, family matter, routine checkup')} rows={3} className="w-full resize-none rounded-xl border border-neutral-200 px-3 py-2.5 text-sm outline-none focus:border-orange-400" /></div>
+                {leaveError && <p className="text-sm font-medium text-red-600">{leaveError}</p>}
+                <button type="button" disabled={!leaveDate} onClick={submitLeaveRequest} className="w-full rounded-xl bg-orange-600 py-3 text-sm font-bold text-white transition-colors hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-50">{t('driver.submitLeaveRequest', 'Submit Leave Request')}</button>
               </div>
-
-              <div>
-                <label className="text-xs font-semibold text-neutral-700 block mb-1">
-                  {t('driver.leaveReason', 'Reason for Leave (Optional)')}
-                </label>
-                <input
-                  type="text"
-                  value={leaveReason}
-                  onChange={(e) => setLeaveReason(e.target.value)}
-                  placeholder={t('driver.leaveReasonPlaceholder', 'e.g. Medical appointment, family matter, routine checkup')}
-                  className="w-full px-3 py-2 rounded-xl border border-neutral-300 bg-neutral-50 focus:bg-white text-neutral-900 text-sm focus:outline-none focus:ring-1 focus:ring-[#F37021] transition-all"
-                />
-              </div>
-
-              <div className="pt-2 flex items-center justify-end gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setIsLeaveModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-700 text-xs font-semibold transition-all tap-target cursor-pointer"
-                >
-                  {t('common.cancel', 'Cancel')}
-                </button>
-                <button
-                  type="submit"
-                  disabled={leaveSubmitted}
-                  className="px-4 py-2 rounded-xl bg-[#F37021] hover:bg-[#D9530F] text-white text-xs font-bold shadow-xs transition-all tap-target disabled:opacity-50 cursor-pointer"
-                >
-                  {leaveSubmitted ? t('driver.submitted', 'Submitted') : t('driver.submitLeaveRequest', 'Submit Leave Request')}
-                </button>
-              </div>
-            </form>
+            )}
           </div>
-        </div>,
-        document.body
+        </div>
       )}
 
       {/* Clean Modal for Cash Donation Collection */}

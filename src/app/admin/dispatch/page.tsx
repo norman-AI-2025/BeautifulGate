@@ -3,6 +3,8 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '@/context/AppContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
+import { ProgressConnector, ProgressMarker } from '@/components/BookingProgress';
 import { 
   Car, 
   Building2, 
@@ -118,17 +120,9 @@ export default function AdminDispatchPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6 [&_table>thead]:bg-stone-100 [&_table>tbody>tr]:transition-colors [&_table>tbody>tr:hover]:bg-slate-50/40">
       {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-black tracking-tight text-neutral-900">
-            {t('admin.tabDispatch', 'Transit Dispatch Board')}
-          </h2>
-          <p className="text-xs text-neutral-500 font-medium mt-0.5">
-            {t('admin.dispatchDesc', 'Monitor active hospital transit runs, manage passenger rosters, and approve ride requests.')}
-          </p>
-        </div>
+      <AdminPageHeader icon={Navigation} title={t('admin.tabDispatch', 'Transit Dispatch Board')} description={t('admin.dispatchDesc', 'Monitor active hospital transit runs, manage passenger rosters, and approve ride requests.')}>
 
         {/* Quick View Seat Plan Trigger */}
         {bookings.length > 0 && (
@@ -137,11 +131,11 @@ export default function AdminDispatchPage() {
             onClick={() => setSelectedVanPlanSlot({ slot: bookings[0].appointment_time || '08:00 AM', day: bookings[0].date || 'Today' })}
             className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-700 text-xs font-bold shadow-xs tap-target transition-all self-start sm:self-auto cursor-pointer"
           >
-            <LayoutGrid className="h-4 w-4 text-[#F37021]" />
+            <LayoutGrid className="h-4 w-4 text-slate-700" />
             <span>{t('admin.viewVanSeatLayout', 'View Van Seating Layout')}</span>
           </button>
         )}
-      </div>
+      </AdminPageHeader>
 
       {/* ================================================================ */}
       {/* ACTIVE DISPATCH LIVE HERO CARD                                   */}
@@ -149,18 +143,18 @@ export default function AdminDispatchPage() {
       {currentActiveDispatch && (
         <div 
           key={currentActiveDispatch.id}
-          className="rounded-2xl border border-neutral-800 bg-[#18181B] text-white p-6 sm:p-7 shadow-xs space-y-6"
+          className="space-y-6 rounded-3xl border border-neutral-800 bg-black p-5 text-white shadow-sm sm:p-7"
         >
           {/* Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-white/10">
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <span className="flex h-2 w-2 relative">
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-[#F37021]" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-slate-700" />
               </span>
               <span className="text-xs font-bold uppercase tracking-widest text-neutral-400">
                 {t('admin.activeDispatchTitle', 'Active Dispatch')}
               </span>
-              <span className="font-mono text-xs font-bold bg-white/10 text-orange-200 border border-white/10 px-2.5 py-0.5 rounded-lg tabular-nums">
+              <span className="font-mono text-xs font-bold bg-white/10 text-slate-200 border border-white/10 px-2.5 py-0.5 rounded-lg tabular-nums">
                 {currentActiveDispatch.appointment_time}
               </span>
               <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold border ${
@@ -200,7 +194,7 @@ export default function AdminDispatchPage() {
                 className={`px-3 py-1 rounded-lg text-xs font-bold uppercase tracking-wider flex items-center gap-2 shadow-xs ${
                   currentActiveDispatch.status === 'dropped_off' || currentActiveDispatch.status === 'en_route_next'
                     ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                    : 'bg-[#F37021]/20 text-orange-300 border border-[#F37021]/30'
+                    : 'bg-slate-700/20 text-slate-300 border border-slate-700/30'
                 }`}
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-current" />
@@ -225,7 +219,7 @@ export default function AdminDispatchPage() {
                   <Phone className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
                   <a
                     href={`tel:${currentActiveDispatch.phone.replace(/[^0-9+]/g, '')}`}
-                    className="font-mono font-bold text-white hover:text-[#F37021] transition-colors"
+                    className="font-mono font-bold text-white hover:text-slate-700 transition-colors"
                   >
                     {formatPhoneNumber(currentActiveDispatch.phone)}
                   </a>
@@ -242,8 +236,8 @@ export default function AdminDispatchPage() {
               </div>
             </div>
 
-            <div className="space-y-3 bg-white/5 rounded-xl p-4 border border-white/10 text-xs">
-              <div>
+            <div className="space-y-3 rounded-2xl border border-white/10 bg-white/5 p-4 text-sm">
+              <div className="border-l-2 border-orange-400 pl-3">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 block">
                   {t('adminTable.pickupAddress', 'Pickup Address')}
                 </span>
@@ -251,11 +245,11 @@ export default function AdminDispatchPage() {
                   {currentActiveDispatch.pickup_address}
                 </p>
               </div>
-              <div className="pt-2 border-t border-white/10">
+              <div className="border-l-2 border-emerald-400 pl-3">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 block">
                   {t('adminTable.destination', 'Hospital Destination')}
                 </span>
-                <p className="font-bold text-orange-200 mt-0.5 leading-snug">
+                <p className="font-bold text-slate-200 mt-0.5 leading-snug">
                   {currentActiveDispatch.hospital_name}
                 </p>
                 <p className="text-[11px] text-neutral-300">
@@ -269,59 +263,37 @@ export default function AdminDispatchPage() {
           <div className="pt-2 space-y-3">
             <div className="flex items-center justify-between text-xs font-bold text-neutral-400">
               <span>{t('admin.transitProgress', 'Mission Route Progress')}</span>
-              <span className="font-mono text-orange-300 tabular-nums">
+              <span className="font-mono text-slate-300 tabular-nums">
                 {getStagePercentage(currentActiveDispatch.status)}%
               </span>
             </div>
 
-            <div className="relative flex items-center justify-between">
-              <div className="absolute left-0 right-0 top-1/2 -translate-y-1/2 h-1 bg-neutral-800 rounded-full" />
-              <div 
-                className="absolute left-0 top-1/2 -translate-y-1/2 h-1 bg-[#F37021] rounded-full transition-all duration-300"
-                style={{ width: `${getStagePercentage(currentActiveDispatch.status)}%` }}
-              />
-
-              {[
-                { status: 'approved' as TransitStatus, label: t('portal.stage1', 'Approved'), stepIdx: 1 },
-                { status: 'en_route_pickup' as TransitStatus, label: t('portal.stage2', 'To Pickup'), stepIdx: 2 },
-                { status: 'en_route_hospital' as TransitStatus, label: t('portal.stage3', 'To Hospital'), stepIdx: 3 },
-                { status: 'dropped_off' as TransitStatus, label: t('portal.stage4', 'Arrived'), stepIdx: 4 },
-              ].map((step) => {
-                const stepPct = step.stepIdx * 25;
-                const currentPct = getStagePercentage(currentActiveDispatch.status);
-                const isCurrent = currentActiveDispatch.status === step.status || (step.status === 'approved' && currentActiveDispatch.status === 'pending');
-                const isPassed = currentPct > stepPct;
-
+            <ol className="grid grid-cols-4">
+              {([
+                { status: 'approved', label: t('portal.stage1', 'Approved'), number: 1, threshold: 25 },
+                { status: 'en_route_pickup', label: t('portal.stage2', 'To Pickup'), number: 2, threshold: 40 },
+                { status: 'en_route_hospital', label: t('portal.stage3', 'To Hospital'), number: 3, threshold: 80 },
+                { status: 'dropped_off', label: t('portal.stage4', 'Arrived'), number: 4, threshold: 100 },
+              ] as const).map((step) => {
+                const progress = getStagePercentage(currentActiveDispatch.status);
+                const done = progress >= step.threshold;
+                const current = currentActiveDispatch.status === step.status;
                 return (
-                  <div key={step.status} className="flex flex-col items-center text-center z-10">
+                  <li key={step.status} className="relative min-w-0">
+                    {step.number < 4 && <ProgressConnector done={done} />}
                     <button
                       type="button"
+                      aria-current={current ? 'step' : undefined}
                       onClick={() => handleUpdateActiveDispatchStatus(currentActiveDispatch.id, step.status)}
-                      className={`flex h-5 w-5 items-center justify-center rounded-full transition-all duration-200 tap-target cursor-pointer ${
-                        isCurrent
-                          ? 'bg-[#F37021] ring-2 ring-[#F37021]/30 scale-110 shadow-xs'
-                          : isPassed
-                          ? 'bg-emerald-500 text-white'
-                          : 'bg-neutral-800 border border-neutral-600 hover:border-neutral-400'
-                      }`}
-                      title={`Set status to ${step.label}`}
+                      className="relative z-10 mx-auto flex w-full flex-col items-center gap-2 rounded-lg px-1 text-center text-xs text-neutral-300 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-white"
                     >
-                      {isPassed && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
-                      {isCurrent && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
+                      <ProgressMarker step={step.number} done={done} current={current} final={step.number === 4 && done} />
+                      <span>{step.label}</span>
                     </button>
-                    <span className={`text-[10px] font-bold mt-2 transition-colors ${
-                      isCurrent
-                        ? 'text-[#F37021]'
-                        : isPassed
-                        ? 'text-emerald-400'
-                        : 'text-neutral-500'
-                    }`}>
-                      {step.label}
-                    </span>
-                  </div>
+                  </li>
                 );
               })}
-            </div>
+            </ol>
           </div>
         </div>
       )}
@@ -341,13 +313,13 @@ export default function AdminDispatchPage() {
           </div>
 
           {/* Filter Tabs */}
-          <div className="flex items-center rounded-xl bg-neutral-100 p-1 border border-neutral-200 text-xs">
+          <div className="flex flex-wrap items-center gap-1 rounded-xl border border-neutral-200 bg-stone-50 p-1 text-xs">
             <button
               type="button"
               onClick={() => setDispatchFilter('all')}
               className={`px-3 py-1.5 rounded-lg font-bold transition-all tap-target ${
                 dispatchFilter === 'all'
-                  ? 'bg-[#F37021] text-white shadow-xs font-black'
+                  ? 'bg-slate-700 text-white shadow-xs font-black'
                   : 'text-neutral-600 hover:text-black'
               }`}
             >
@@ -369,7 +341,7 @@ export default function AdminDispatchPage() {
               onClick={() => setDispatchFilter('active')}
               className={`px-3 py-1.5 rounded-lg font-bold transition-all tap-target ${
                 dispatchFilter === 'active'
-                  ? 'bg-[#F37021] text-white shadow-xs font-black'
+                  ? 'bg-slate-700 text-white shadow-xs font-black'
                   : 'text-neutral-600 hover:text-black'
               }`}
             >
@@ -418,7 +390,7 @@ export default function AdminDispatchPage() {
                         onClick={() => setExpandedBookingId(isExpanded ? null : service.id)}
                         className={`cursor-pointer transition-colors tap-target ${
                           isExpanded
-                            ? 'bg-orange-50/70'
+                            ? 'bg-slate-50/70'
                             : 'hover:bg-neutral-50/80'
                         }`}
                       >
@@ -451,7 +423,7 @@ export default function AdminDispatchPage() {
                             </div>
 
                             <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px]">
-                              <span className="font-mono font-bold text-orange-950 bg-orange-100/80 px-2 py-0.5 rounded border border-orange-200 tabular-nums">
+                              <span className="font-mono font-bold text-slate-950 bg-slate-100/80 px-2 py-0.5 rounded border border-slate-200 tabular-nums">
                                 Go: {outbound.appointment_time}
                               </span>
                               {isRoundtrip && returnLeg && (
@@ -479,15 +451,15 @@ export default function AdminDispatchPage() {
                             }
                             if (service.currentState === 'approved') {
                               return (
-                                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-orange-100 text-orange-950 border border-orange-300">
-                                  <Clock className="h-3.5 w-3.5 text-[#F37021]" />
+                                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-950 border border-slate-300">
+                                  <Clock className="h-3.5 w-3.5 text-slate-700" />
                                   {t('admin.approved', 'Approved / Scheduled')}
                                 </span>
                               );
                             }
                             if (service.currentState === 'en_route_pickup') {
                               return (
-                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-[#F37021] text-white shadow-2xs">
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-700 text-white shadow-2xs">
                                   <span className="h-1.5 w-1.5 rounded-full bg-white" />
                                   {t('admin.onTheWayToPickup', 'On the way to pickup')}
                                 </span>
@@ -503,7 +475,7 @@ export default function AdminDispatchPage() {
                             }
                             if (service.currentState === 'en_route_hospital') {
                               return (
-                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-orange-600 text-white shadow-2xs">
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-600 text-white shadow-2xs">
                                   <Navigation className="h-3.5 w-3.5 text-white" />
                                   {t('admin.otwToDestination', 'OTW to destination')}
                                 </span>
@@ -624,7 +596,7 @@ export default function AdminDispatchPage() {
                                     <p className="font-semibold text-neutral-900 mt-0.5 leading-snug">{outbound.pickup_address}</p>
                                   </div>
                                   <div className="pt-1.5 border-t border-blue-200/40">
-                                    <span className="text-[10px] font-bold uppercase text-[#F37021] block">{t('adminTable.destination', 'Hospital Destination')}</span>
+                                    <span className="text-[10px] font-bold uppercase text-slate-700 block">{t('adminTable.destination', 'Hospital Destination')}</span>
                                     <p className="font-semibold text-neutral-900 mt-0.5 leading-snug">{outbound.hospital_name}</p>
                                   </div>
                                   <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-blue-200/40 font-mono text-[11px]">
@@ -656,7 +628,7 @@ export default function AdminDispatchPage() {
                                       <p className="font-semibold text-neutral-900 mt-0.5 leading-snug">{returnLeg.pickup_address}</p>
                                     </div>
                                     <div className="pt-1.5 border-t border-amber-200/40">
-                                      <span className="text-[10px] font-bold uppercase text-[#F37021] block">{t('adminTable.destination', 'Drop Off at Home')}</span>
+                                      <span className="text-[10px] font-bold uppercase text-slate-700 block">{t('adminTable.destination', 'Drop Off at Home')}</span>
                                       <p className="font-semibold text-neutral-900 mt-0.5 leading-snug">{returnLeg.hospital_name}</p>
                                     </div>
                                     <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-amber-200/40 font-mono text-[11px]">
@@ -687,8 +659,8 @@ export default function AdminDispatchPage() {
                                       <>
                                         <div>
                                           <span className="font-bold text-neutral-900 flex items-center gap-1.5">
-                                            <HeartHandshake className="h-4 w-4 text-[#F37021]" />
-                                            {t('admin.transitDonation', 'Transit Donation')}: <span className="font-mono font-black text-[#D9530F] tabular-nums">RM {don.amount.toFixed(2)}</span> ({don.method === 'cash' ? t('donation.cashToDriver', 'Cash to Driver') : 'DuitNow QR'})
+                                            <HeartHandshake className="h-4 w-4 text-slate-700" />
+                                            {t('admin.transitDonation', 'Transit Donation')}: <span className="font-mono font-black text-slate-700 tabular-nums">RM {don.amount.toFixed(2)}</span> ({don.method === 'cash' ? t('donation.cashToDriver', 'Cash to Driver') : 'DuitNow QR'})
                                           </span>
                                           <span className="text-[10px] text-neutral-500 font-mono block mt-0.5">
                                             Status: {don.status === 'paid' ? t('admin.cashReconciled', 'Reconciled / Paid') : t('admin.awaitingCashHandover', 'Pending Driver Handover')}

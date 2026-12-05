@@ -11,7 +11,14 @@ export interface SessionUser {
   exp: number; // Unix timestamp in seconds
 }
 
-const SESSION_SECRET = process.env.SESSION_SECRET || 'beautiful-gate-seremban-sec-salt-2026';
+const SESSION_SECRET = process.env.SESSION_SECRET;
+
+function requireSessionSecret(): string {
+  if (!SESSION_SECRET || SESSION_SECRET.length < 32) {
+    throw new Error('SESSION_SECRET must be configured with at least 32 characters.');
+  }
+  return SESSION_SECRET;
+}
 const SESSION_DURATION_SECONDS = 7 * 24 * 60 * 60; // 7 days
 
 // Helper to encode/decode UTF-8 and Base64URL
@@ -44,7 +51,7 @@ async function getCryptoKey(): Promise<CryptoKey> {
   const enc = new TextEncoder();
   return await crypto.subtle.importKey(
     'raw',
-    enc.encode(SESSION_SECRET),
+    enc.encode(requireSessionSecret()),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
     ['sign', 'verify']
@@ -143,7 +150,7 @@ export function legacyHashPassword(pwd: string): string {
 export async function secureHashPassword(pwd: string): Promise<string> {
   if (!pwd) return '';
   const enc = new TextEncoder();
-  const data = enc.encode(`${SESSION_SECRET}:${pwd}`);
+  const data = enc.encode(`${requireSessionSecret()}:${pwd}`);
   const hashBuffer = await crypto.subtle.digest('SHA-256', data);
   const hashArray = Array.from(new Uint8Array(hashBuffer));
   return 'sha256_' + hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
@@ -155,10 +162,8 @@ export async function secureHashPassword(pwd: string): Promise<string> {
 export async function verifyPasswordMatch(
   inputPassword: string,
   storedHash?: string,
-  userRole?: string,
-  userEmail?: string
 ): Promise<boolean> {
-  if (!inputPassword) return false;
+  if (!inputPassword || !storedHash) return false;
 
   // 1. Check strong SHA-256 hash match
   const strongHash = await secureHashPassword(inputPassword);
@@ -167,16 +172,6 @@ export async function verifyPasswordMatch(
   // 2. Check legacy polynomial hash match
   const legHash = legacyHashPassword(inputPassword);
   if (storedHash === legHash) return true;
-
-  // 3. Fallback for default seed accounts without hash in DB
-  if (!storedHash) {
-    if (userRole === 'admin' && inputPassword === 'admin123') return true;
-    if (userRole === 'driver' && inputPassword === 'driver123') return true;
-    if (userEmail === 'tan.beechian@beautifulgate.org.my' && inputPassword === 'admin123') return true;
-    if (userEmail === 'wong.kokfu@beautifulgate.org.my' && inputPassword === 'driver123') return true;
-    // For beneficiaries without a password yet, any non-empty password initializes their account
-    if (userRole === 'customer') return true;
-  }
 
   return false;
 }

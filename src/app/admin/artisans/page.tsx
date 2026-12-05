@@ -3,6 +3,7 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '@/context/AppContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
 import { 
   Sparkles, 
   Building2, 
@@ -61,28 +62,20 @@ export default function AdminArtisansPage() {
   }, [artisansList, searchQuery]);
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6 [&_table>thead]:bg-stone-100 [&_table>tbody>tr]:transition-colors [&_table>tbody>tr:hover]:bg-slate-50/40">
       {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-black tracking-tight text-neutral-900">
-            {t('admin.tabArtisans', 'Artisans & Workshop Ledger')}
-          </h2>
-          <p className="text-xs text-neutral-500 font-medium mt-0.5">
-            {t('adminTable.workshopCatalogDesc', 'Manage corporate & resort partners, craft card series, and piece-rate payouts per card.')}
-          </p>
-        </div>
+      <AdminPageHeader icon={Sparkles} title={t('admin.tabArtisans', 'Artisans & Workshop Ledger')} description={t('adminTable.workshopCatalogDesc', 'Manage corporate & resort partners, craft card series, and piece-rate payouts per card.')}>
 
         {/* Export Payroll CSV */}
         <button
           type="button"
           onClick={exportPayrollCSV}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#F37021] hover:bg-[#D9530F] text-white text-xs font-bold shadow-xs tap-target transition-all active:scale-95 self-start sm:self-auto cursor-pointer"
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-700 text-white text-xs font-bold shadow-xs tap-target transition-all active:scale-95 self-start sm:self-auto cursor-pointer"
         >
           <Download className="h-4 w-4" />
           <span>{t('admin.exportPayroll', 'Export Payroll CSV')}</span>
         </button>
-      </div>
+      </AdminPageHeader>
 
       {/* ================================================================ */}
       {/* 1. WORKSHOP COLLABORATORS & PIECE-RATE CATALOG                   */}
@@ -91,7 +84,9 @@ export default function AdminArtisansPage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-neutral-100">
           <div>
             <div className="flex items-center gap-2">
-              <span className="h-2 w-2 rounded-full bg-[#F37021]" />
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-slate-100 text-slate-800">
+                <Building2 className="size-4" aria-hidden="true" />
+              </span>
               <h3 className="text-base font-bold tracking-tight text-neutral-900">
                 {t('adminTable.workshopCatalogTitle', 'Workshop Collaborators & Piece-Rate Catalog')}
               </h3>
@@ -123,12 +118,12 @@ export default function AdminArtisansPage() {
           {products.map((p) => (
             <div
               key={p.id}
-              className="group rounded-xl border border-neutral-200 hover:border-orange-300 bg-neutral-50/60 hover:bg-orange-50/30 p-4 transition-all duration-200 shadow-2xs hover:shadow-xs flex flex-col justify-between space-y-3"
+              className="flex flex-col justify-between gap-4 rounded-2xl border border-stone-200 bg-linear-to-b from-stone-50 to-white p-4 shadow-xs transition-colors hover:border-slate-300"
             >
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-orange-100/80 text-orange-950 font-bold text-[11px] border border-orange-200">
-                    <Building2 className="h-3 w-3 text-[#F37021]" />
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100/80 text-slate-950 font-bold text-[11px] border border-slate-200">
+                    <Building2 className="h-3 w-3 text-slate-700" />
                     <span className="truncate max-w-[160px]">{p.resort_client}</span>
                   </span>
                   <button
@@ -141,14 +136,14 @@ export default function AdminArtisansPage() {
                       setProductSaveFeedback(null);
                       setIsProductModalOpen(true);
                     }}
-                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#F37021] hover:text-[#D9530F] px-2 py-1 rounded-lg hover:bg-orange-100/60 transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 hover:text-slate-700 px-2 py-1 rounded-lg hover:bg-slate-100/60 transition-colors cursor-pointer"
                   >
                     <Edit3 className="h-3.5 w-3.5" />
                     <span>{t('common.edit', 'Edit')}</span>
                   </button>
                 </div>
 
-                <h4 className="font-bold text-neutral-900 text-sm tracking-tight leading-snug">
+                <h4 className="break-words text-base font-semibold leading-snug text-neutral-950">
                   {p.name}
                 </h4>
               </div>
@@ -188,7 +183,7 @@ export default function AdminArtisansPage() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t('adminTable.searchArtisans', 'Search by name, OKU ID...')}
-              className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-neutral-200/90 bg-neutral-50/70 focus:bg-white text-neutral-900 text-xs focus:outline-none focus:ring-1 focus:ring-[#F37021] transition-all"
+              className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-neutral-200/90 bg-neutral-50/70 focus:bg-white text-neutral-900 text-xs focus:outline-none focus:ring-1 focus:ring-slate-700 transition-all"
             />
           </div>
         </div>
@@ -212,7 +207,7 @@ export default function AdminArtisansPage() {
                 <tr
                   key={artisan.profile.id}
                   onClick={() => setSelectedArtisanForDrawer(artisan)}
-                  className="hover:bg-orange-50/40 cursor-pointer transition-colors"
+                  className="hover:bg-slate-50/40 cursor-pointer transition-colors"
                 >
                   <td className="py-4 px-5">
                     <p className="font-bold text-neutral-900 text-sm">
@@ -226,7 +221,7 @@ export default function AdminArtisansPage() {
                   <td className="py-4 px-5 font-mono text-neutral-700">
                     <p className="font-bold">{formatICNumber(artisan.profile.ic_or_oku_number)}</p>
                     {artisan.profile.welfare_number && (
-                      <p className="text-[10px] text-orange-700 font-semibold mt-0.5">
+                      <p className="text-[10px] text-slate-700 font-semibold mt-0.5">
                         {t('profile.welfareNumber', 'Welfare')}: {artisan.profile.welfare_number}
                       </p>
                     )}
@@ -253,7 +248,7 @@ export default function AdminArtisansPage() {
                   <td className="py-4 px-5 text-right">
                     <button
                       type="button"
-                      className="inline-flex items-center text-xs font-bold text-[#F37021] hover:text-[#D9530F] gap-1 tap-target"
+                      className="inline-flex items-center text-xs font-bold text-slate-700 hover:text-slate-700 gap-1 tap-target"
                     >
                       <span>{t('adminTable.ledgerAndBank', 'Artisan Ledger')}</span>
                       <ChevronRight className="h-4 w-4" />
@@ -289,8 +284,8 @@ export default function AdminArtisansPage() {
               </button>
 
               <div className="flex items-center gap-2 mb-1">
-                <span className="h-2 w-2 rounded-full bg-[#F37021]" />
-                <span className="font-bold text-[11px] uppercase tracking-wider text-orange-200">
+                <span className="h-2 w-2 rounded-full bg-slate-700" />
+                <span className="font-bold text-[11px] uppercase tracking-wider text-slate-200">
                   {selectedProductForEdit ? t('adminTable.editCollaborator', 'Edit Collaborator & Piece Rate') : t('adminTable.addCollaborator', 'Add Collaborator / Card')}
                 </span>
               </div>
@@ -354,7 +349,7 @@ export default function AdminArtisansPage() {
                   value={productFormResort}
                   onChange={(e) => setProductFormResort(e.target.value)}
                   placeholder="e.g. Pangkor Laut Resort, The Datai Langkawi"
-                  className="w-full px-3 py-2 rounded-xl border border-neutral-300 bg-neutral-50 focus:bg-white text-neutral-900 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-[#F37021] transition-all"
+                  className="w-full px-3 py-2 rounded-xl border border-neutral-300 bg-neutral-50 focus:bg-white text-neutral-900 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-slate-700 transition-all"
                 />
               </div>
 
@@ -369,7 +364,7 @@ export default function AdminArtisansPage() {
                   value={productFormName}
                   onChange={(e) => setProductFormName(e.target.value)}
                   placeholder="e.g. Pangkor Hornbill Note Card"
-                  className="w-full px-3 py-2 rounded-xl border border-neutral-300 bg-neutral-50 focus:bg-white text-neutral-900 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-[#F37021] transition-all"
+                  className="w-full px-3 py-2 rounded-xl border border-neutral-300 bg-neutral-50 focus:bg-white text-neutral-900 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-slate-700 transition-all"
                 />
               </div>
 
@@ -387,7 +382,7 @@ export default function AdminArtisansPage() {
                   value={productFormRate}
                   onChange={(e) => setProductFormRate(e.target.value)}
                   placeholder="0.001"
-                  className="w-full px-3 py-2 rounded-xl border border-neutral-300 bg-neutral-50 focus:bg-white text-neutral-900 font-mono font-bold text-xs focus:outline-none focus:ring-1 focus:ring-[#F37021] transition-all"
+                  className="w-full px-3 py-2 rounded-xl border border-neutral-300 bg-neutral-50 focus:bg-white text-neutral-900 font-mono font-bold text-xs focus:outline-none focus:ring-1 focus:ring-slate-700 transition-all"
                 />
                 <p className="text-[11px] text-neutral-500 mt-1">
                   Payout credited directly to OKU artisan for each finished piece.
@@ -423,7 +418,7 @@ export default function AdminArtisansPage() {
                   <button
                     type="submit"
                     disabled={isSavingProduct}
-                    className="px-4 py-2 rounded-xl bg-[#F37021] hover:bg-[#D9530F] text-white font-bold text-xs shadow-xs tap-target transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
+                    className="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-700 text-white font-bold text-xs shadow-xs tap-target transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
                   >
                     {isSavingProduct ? 'Saving...' : t('adminTable.saveProduct', 'Save Changes')}
                   </button>

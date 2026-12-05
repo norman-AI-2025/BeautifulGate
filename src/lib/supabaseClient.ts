@@ -17,7 +17,31 @@ export const isSupabaseConfigured = (): boolean => {
 
 // Singleton client instance (only initialized if credentials exist)
 export const supabase: SupabaseClient | null = isSupabaseConfigured()
-  ? createClient(supabaseUrl, supabaseAnonKey)
+  ? createClient(supabaseUrl, supabaseAnonKey, {
+      global: {
+        // The browser never queries protected tables with the publishable key.
+        // Database requests are authorized against the signed bg_session on our server.
+        fetch: (input, init) => {
+          const url = new URL(input instanceof Request ? input.url : String(input));
+          if (!url.pathname.startsWith('/rest/v1/')) return fetch(input, init);
+          const table = url.pathname.slice('/rest/v1/'.length);
+          const headers = new Headers(init?.headers);
+          const forwardedHeaders = new Headers();
+          for (const name of ['content-type', 'prefer', 'accept']) {
+            const value = headers.get(name);
+            if (value) forwardedHeaders.set(name, value);
+          }
+          return fetch(`/api/data/${encodeURIComponent(table)}${url.search}`, {
+            method: init?.method || 'GET',
+            headers: forwardedHeaders,
+            body: init?.body,
+            credentials: 'same-origin',
+            cache: 'no-store',
+            signal: init?.signal,
+          });
+        },
+      },
+    })
   : null;
 
 // ==============================================================================
@@ -122,8 +146,8 @@ export async function dbUpsertProfile(profile: Partial<Profile> & { id: string }
     }
   }
 
-  // Graceful Fallback: For Supabase instances without native columns,
-  // embed [beneficiary:TYPE], [pwd:HASH], and [welfare:NUM] into notes so it persists safely across all devices!
+  // Graceful Fallback: For older schemas without native classification columns,
+  // embed only non-credential metadata into notes.
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { beneficiary_type, password_hash, welfare_number, ...profileWithoutCol } = profile;
   
@@ -131,10 +155,6 @@ export async function dbUpsertProfile(profile: Partial<Profile> & { id: string }
   if (beneficiaryType) {
     mergedNotes = mergedNotes.replace(/\[beneficiary:(resident|daycare|non_resident)\]\s?/, '').trim();
     mergedNotes = `[beneficiary:${beneficiaryType}] ${mergedNotes}`.trim();
-  }
-  if (profile.password_hash) {
-    mergedNotes = mergedNotes.replace(/\[pwd:.+?\]\s?/, '').trim();
-    mergedNotes = `[pwd:${profile.password_hash}] ${mergedNotes}`.trim();
   }
   if (profile.welfare_number !== undefined) {
     mergedNotes = mergedNotes.replace(/\[welfare:.+?\]\s?/, '').trim();
@@ -147,6 +167,7 @@ export async function dbUpsertProfile(profile: Partial<Profile> & { id: string }
     .from('profiles')
     .upsert({
       ...profileWithoutCol,
+      ...(profile.password_hash ? { password_hash: profile.password_hash } : {}),
       notes: mergedNotes || null,
       updated_at: new Date().toISOString(),
     }, { onConflict: 'id' });
@@ -238,6 +259,7 @@ export async function dbFetchBookings(): Promise<TransitBooking[] | null> {
       assigned_space: row.assigned_space,
       assigned_driver: row.assigned_driver || 'Assigned Driver',
       journey_type,
+      linked_booking_id: parsedTimestamps.linked_booking_id,
       assigned_vehicle: {
         plate: row.vehicle_plate || 'NDC 9751',
         brand: row.vehicle_brand || 'Toyota',
@@ -263,8 +285,7 @@ export async function dbFetchBookings(): Promise<TransitBooking[] | null> {
   });
 }
 
-export async function dbInsertBooking(booking: TransitBooking): Promise<boolean> {
-  if (!supabase) return false;
+function bookingInsertPayload(booking: TransitBooking) {
   let embeddedFeedback = booking.feedback || '';
   if (booking.journey_type === 'return') {
     embeddedFeedback = `[journey:return] ${embeddedFeedback}`.trim();
@@ -273,7 +294,7 @@ export async function dbInsertBooking(booking: TransitBooking): Promise<boolean>
     embeddedFeedback = `[ts:${JSON.stringify(booking.timestamps)}] ${embeddedFeedback}`.trim();
   }
 
-  const payload = {
+  return {
     id: booking.id,
     passenger_name: booking.passenger_name,
     oku_id: formatICNumber(booking.oku_id),
@@ -305,7 +326,11 @@ export async function dbInsertBooking(booking: TransitBooking): Promise<boolean>
     updated_at: new Date().toISOString(),
   };
 
-  const { error } = await supabase.from('transit_bookings').insert(payload);
+}
+
+export async function dbInsertBookings(bookings: TransitBooking[]): Promise<boolean> {
+  if (!supabase) return false;
+  const { error } = await supabase.from('transit_bookings').insert(bookings.map(bookingInsertPayload));
   if (error) {
     console.error('Supabase insertBooking error:', error);
     return false;

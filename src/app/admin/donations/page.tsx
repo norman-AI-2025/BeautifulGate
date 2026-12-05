@@ -3,6 +3,7 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '@/context/AppContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
 import { 
   HeartHandshake, 
   Download, 
@@ -10,8 +11,7 @@ import {
   Banknote, 
   Receipt, 
   Clock, 
-  Check, 
-  ShieldCheck 
+  Check
 } from 'lucide-react';
 import { TransitBooking } from '@/types';
 
@@ -98,37 +98,29 @@ export default function AdminDonationsPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6 [&_table>thead]:bg-stone-100 [&_table>tbody>tr]:transition-colors [&_table>tbody>tr:hover]:bg-slate-50/40">
       {/* Header & Export CSV */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-black tracking-tight text-neutral-900">
-            {t('admin.donationTrackerTitle', 'Voluntary Transit Donations & Fuel Subsidy Tracker')}
-          </h2>
-          <p className="text-xs text-neutral-500 font-medium mt-0.5">
-            Audit voluntary passenger contributions received via DuitNow National QR and driver cash handover.
-          </p>
-        </div>
+      <AdminPageHeader icon={HeartHandshake} title={t('admin.donationTrackerTitle', 'Voluntary Transit Donations & Fuel Subsidy Tracker')}>
 
         <button
           type="button"
           onClick={exportDonationsCSV}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#F37021] hover:bg-[#D9530F] text-white text-xs font-bold shadow-xs tap-target transition-all active:scale-95 self-start sm:self-auto cursor-pointer"
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-700 text-white text-xs font-bold shadow-xs tap-target transition-all active:scale-95 self-start sm:self-auto cursor-pointer"
         >
           <Download className="h-4 w-4" />
           <span>{t('admin.exportDonationReport', 'Export Donation Ledger (CSV)')}</span>
         </button>
-      </div>
+      </AdminPageHeader>
 
       {/* 3 Prioritized Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-[1.4fr_1fr_1fr]">
         {/* Card 1: Total Donation in Selected Period */}
-        <div className="rounded-2xl border border-orange-200 bg-orange-50/60 p-5 shadow-xs">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-orange-950 flex items-center gap-1.5">
-            <HeartHandshake className="h-4 w-4 text-[#F37021]" />
+        <div className="col-span-2 rounded-3xl border border-slate-200 bg-linear-to-br from-slate-100 to-amber-50 p-5 shadow-xs xl:col-span-1">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-950 flex items-center gap-1.5">
+            <HeartHandshake className="h-4 w-4 text-slate-700" />
             {periodCardTitle}
           </span>
-          <p className="text-3xl font-black text-[#D9530F] mt-2 font-mono tabular-nums">
+          <p className="text-3xl font-black text-slate-700 mt-2 font-mono tabular-nums">
             RM {periodTotal.toFixed(2)}
           </p>
           <p className="text-[11px] text-neutral-600 mt-1">
@@ -137,12 +129,12 @@ export default function AdminDonationsPage() {
         </div>
 
         {/* Card 2: Donation via QR */}
-        <div className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-xs">
+        <div className="rounded-2xl border border-emerald-100 bg-white p-3 shadow-xs sm:p-5">
           <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 flex items-center gap-1.5">
             <QrCode className="h-4 w-4 text-emerald-600" />
             {t('admin.donationViaQR', 'Donation via QR')}
           </span>
-          <p className="text-3xl font-black text-neutral-900 mt-2 font-mono tabular-nums">
+          <p className="mt-2 break-words text-lg font-bold tabular-nums text-neutral-900 sm:text-3xl">
             RM {qrTotal.toFixed(2)}
           </p>
           <p className="text-[11px] text-emerald-700 font-semibold mt-1">
@@ -151,12 +143,12 @@ export default function AdminDonationsPage() {
         </div>
 
         {/* Card 3: Donation via Driver */}
-        <div className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-xs">
+        <div className="rounded-2xl border border-amber-100 bg-white p-3 shadow-xs sm:p-5">
           <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 flex items-center gap-1.5">
             <Banknote className="h-4 w-4 text-amber-600" />
             {t('admin.donationViaDriver', 'Donation via Driver')}
           </span>
-          <p className="text-3xl font-black text-neutral-900 mt-2 font-mono tabular-nums">
+          <p className="mt-2 break-words text-lg font-bold tabular-nums text-neutral-900 sm:text-3xl">
             RM {cashTotal.toFixed(2)}
           </p>
           <p className="text-[11px] text-neutral-500 mt-1">
@@ -170,7 +162,7 @@ export default function AdminDonationsPage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between p-5 border-b border-neutral-200 gap-4">
           <div>
             <h3 className="text-base font-bold text-neutral-900 tracking-tight flex items-center gap-2">
-              <Receipt className="h-4 w-4 text-[#F37021]" />
+              <Receipt className="h-4 w-4 text-slate-700" />
               <span>Donation Audit Ledger</span>
             </h3>
           </div>
@@ -184,7 +176,7 @@ export default function AdminDonationsPage() {
                 onClick={() => setDonationTimeRange('1_week')}
                 className={`px-3 py-1.5 rounded-lg font-bold transition-all tap-target cursor-pointer ${
                   donationTimeRange === '1_week'
-                    ? 'bg-[#F37021] text-white shadow-xs'
+                    ? 'bg-slate-700 text-white shadow-xs'
                     : 'text-neutral-600 hover:text-black'
                 }`}
               >
@@ -195,7 +187,7 @@ export default function AdminDonationsPage() {
                 onClick={() => setDonationTimeRange('1_month')}
                 className={`px-3 py-1.5 rounded-lg font-bold transition-all tap-target cursor-pointer ${
                   donationTimeRange === '1_month'
-                    ? 'bg-[#F37021] text-white shadow-xs'
+                    ? 'bg-slate-700 text-white shadow-xs'
                     : 'text-neutral-600 hover:text-black'
                 }`}
               >
@@ -206,7 +198,7 @@ export default function AdminDonationsPage() {
                 onClick={() => setDonationTimeRange('1_year')}
                 className={`px-3 py-1.5 rounded-lg font-bold transition-all tap-target cursor-pointer ${
                   donationTimeRange === '1_year'
-                    ? 'bg-[#F37021] text-white shadow-xs'
+                    ? 'bg-slate-700 text-white shadow-xs'
                     : 'text-neutral-600 hover:text-black'
                 }`}
               >
@@ -328,7 +320,7 @@ export default function AdminDonationsPage() {
                     </td>
 
                     {/* Amount */}
-                    <td className="py-4 px-4 whitespace-nowrap font-mono font-bold text-sm text-[#F37021] tabular-nums">
+                    <td className="py-4 px-4 whitespace-nowrap font-mono font-bold text-sm text-slate-700 tabular-nums">
                       RM {d.amount.toFixed(2)}
                     </td>
 
@@ -376,18 +368,6 @@ export default function AdminDonationsPage() {
         </div>
       </div>
 
-      {/* Tax & Financial Compliance Info Card */}
-      <div className="rounded-2xl border border-neutral-200 bg-neutral-100/70 p-4 text-xs flex items-start gap-3">
-        <ShieldCheck className="h-5 w-5 text-[#F37021] shrink-0 mt-0.5" />
-        <div className="space-y-1">
-          <span className="font-bold text-neutral-900 block">
-            Beautiful Gate Seremban Foundation for the Disabled · Official Transit Donation & Tax Compliance
-          </span>
-          <p className="text-neutral-600 leading-relaxed">
-            {t('donation.taxExempt', 'Beautiful Gate Seremban Foundation donations are eligible for tax exemption under Section 44(6) ITA 1967.')} All voluntary transit donations directly fund vehicle diesel, hydraulic lift maintenance, driver allowance, and accessible transport subsidies.
-          </p>
-        </div>
-      </div>
     </div>
   );
 }

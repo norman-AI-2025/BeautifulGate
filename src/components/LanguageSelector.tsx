@@ -74,10 +74,6 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({
         {/* Upward Apple-style Dropdown Menu */}
         {isOpen && (
           <div className="absolute right-0 bottom-full mb-2 w-52 rounded-2xl border border-neutral-200/90 bg-white/95 backdrop-blur-xl p-1.5 shadow-lg z-50 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-neutral-400 border-b border-neutral-100 mb-1">
-              <Globe className="h-3 w-3 text-[#F37021]" />
-              <span>Language · 语言 · Bahasa</span>
-            </div>
             <div className="space-y-0.5">
               {options.map((opt) => {
                 const isSelected = opt.code === language;
@@ -103,9 +99,6 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({
                         {opt.shortLabel}
                       </span>
                       <span>{opt.nativeName}</span>
-                      <span className="text-[10px] text-neutral-400 font-normal">
-                        ({opt.name})
-                      </span>
                     </div>
                     {isSelected && (
                       <Check className="h-4 w-4 text-[#F37021] stroke-[3]" />
@@ -150,9 +143,6 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({
       {/* Apple-style Dropdown Menu */}
       {isOpen && (
         <div className="absolute right-0 mt-1.5 w-48 rounded-2xl border border-neutral-200 bg-white/95 backdrop-blur-xl p-1.5 shadow-xl z-50 animate-in fade-in zoom-in-95 duration-100">
-          <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-neutral-400 border-b border-neutral-100 mb-1">
-            Language / 语言 / Bahasa
-          </div>
           <div className="space-y-0.5">
             {options.map((opt) => {
               const isSelected = opt.code === language;
@@ -172,9 +162,6 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({
                       {opt.shortLabel}
                     </span>
                     <span>{opt.nativeName}</span>
-                    <span className="text-[10px] text-neutral-400 font-normal">
-                      ({opt.name})
-                    </span>
                   </div>
                   {isSelected && (
                     <Check className="h-3.5 w-3.5 text-[#F37021] stroke-[3]" />

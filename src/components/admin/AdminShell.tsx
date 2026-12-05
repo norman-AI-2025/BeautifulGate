@@ -8,6 +8,7 @@ import { useApp } from '@/context/AppContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { UserAvatar } from '@/components/UserAvatar';
 import { ProfileModal } from '@/components/ProfileModal';
+import { PasswordResetDialog, type PasswordResetRequest } from './PasswordResetDialog';
 import {
   LayoutDashboard,
   Car,
@@ -41,8 +42,33 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
+  const sidebarCollapsed = isCollapsed && !isMobileOpen;
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const [resetRequests, setResetRequests] = useState<PasswordResetRequest[]>([]);
+  const [activeReset, setActiveReset] = useState<PasswordResetRequest | null>(null);
+  const [resetLoadFailed, setResetLoadFailed] = useState(false);
+
+  useEffect(() => {
+    if (currentUser?.role !== 'admin') return;
+    const controller = new AbortController();
+    async function refresh() {
+      try {
+        const response = await fetch('/api/auth/password-reset', { signal: controller.signal });
+        if (!response.ok) throw new Error('Could not load requests');
+        const requests = await response.json();
+        if (!controller.signal.aborted) {
+          setResetRequests(requests);
+          setResetLoadFailed(false);
+        }
+      } catch {
+        if (!controller.signal.aborted) setResetLoadFailed(true);
+      }
+    }
+    void refresh();
+    const timer = setInterval(refresh, 15000);
+    return () => { controller.abort(); clearInterval(timer); };
+  }, [currentUser?.role, isNotificationsOpen]);
 
   const notifRef = useRef<HTMLDivElement>(null);
 
@@ -77,13 +103,13 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const pendingDonationsCount = bookings.filter(
     b => b.donation && b.donation.method === 'cash' && b.donation.status === 'pledged'
   ).length;
-  const totalAlertsCount = pendingBookingsCount + pendingLeavesCount + pendingDonationsCount;
+  const totalAlertsCount = pendingBookingsCount + pendingLeavesCount + pendingDonationsCount + resetRequests.length;
 
   if (!isLoaded || !currentUser || currentUser.role !== 'admin') {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#18181B] text-white">
         <div className="flex flex-col items-center gap-3">
-          <div className="h-8 w-8 border-2 border-[#F37021] border-t-transparent rounded-full animate-spin" />
+          <div className="h-8 w-8 border-2 border-slate-700 border-t-transparent rounded-full animate-spin" />
           <p className="text-xs font-mono text-neutral-400">Loading Beautiful Gate Seremban System...</p>
         </div>
       </div>
@@ -98,22 +124,18 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           name: t('adminNav.dashboard', 'Dashboard'),
           href: '/admin',
           icon: LayoutDashboard,
-          badge: null,
           isActive: pathname === '/admin',
         },
         {
           name: t('adminNav.dispatch', 'Transit Dispatch'),
           href: '/admin/dispatch',
           icon: Car,
-          badge: pendingBookingsCount > 0 ? pendingBookingsCount : null,
-          badgeColor: 'bg-[#F37021] text-white',
           isActive: pathname === '/admin/dispatch',
         },
         {
           name: t('adminNav.workshop', 'Workshop & Artisans'),
           href: '/admin/artisans',
           icon: Sparkles,
-          badge: null,
           isActive: pathname === '/admin/artisans',
         },
       ]
@@ -125,8 +147,6 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           name: t('adminNav.donations', 'Donation Tracker'),
           href: '/admin/donations',
           icon: HeartHandshake,
-          badge: pendingDonationsCount > 0 ? pendingDonationsCount : null,
-          badgeColor: 'bg-amber-500 text-white',
           isActive: pathname === '/admin/donations',
         },
       ]
@@ -138,8 +158,6 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           name: t('adminNav.directory', 'User Directory & Fleet'),
           href: '/admin/directory',
           icon: Users,
-          badge: pendingLeavesCount > 0 ? pendingLeavesCount : null,
-          badgeColor: 'bg-amber-500 text-white',
           isActive: pathname === '/admin/directory',
         },
       ]
@@ -163,14 +181,14 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         className={`fixed md:sticky top-0 bottom-0 left-0 z-50 flex flex-col justify-between bg-white border-r border-neutral-200/90 transition-all duration-300 ease-in-out shrink-0 h-screen overflow-y-auto ${isMobileOpen ? 'translate-x-0 w-64' : '-translate-x-full md:translate-x-0'
           } ${isCollapsed ? 'md:w-20' : 'md:w-64'}`}
       >
-        <div className={`flex flex-col space-y-6 ${isCollapsed ? 'p-3 items-center' : 'p-4 sm:p-5'}`}>
+        <div className={`flex flex-col space-y-6 ${sidebarCollapsed ? 'p-3 items-center' : 'p-4 sm:p-5'}`}>
           {/* Brand Header */}
-          <div className={`flex w-full ${isCollapsed ? 'flex-col items-center gap-2.5' : 'items-center justify-between gap-3'}`}>
+          <div className={`flex w-full ${sidebarCollapsed ? 'flex-col items-center gap-2.5' : 'items-center justify-between gap-2'}`}>
             <Link
               href="/admin"
-              className="flex items-center justify-center focus:outline-none shrink-0 group"
+              className="flex min-w-0 items-center justify-center rounded-xl group"
             >
-              <div className="h-10 w-10 rounded-xl bg-orange-50 border border-orange-200/80 p-1 flex items-center justify-center shrink-0 shadow-xs">
+              <div className="h-10 w-10 rounded-xl bg-slate-50 border border-slate-200/80 p-1 flex items-center justify-center shrink-0 shadow-xs">
                 <Image
                   src="/images/beautiful-gate-logo.png"
                   alt="Beautiful Gate Seremban Foundation"
@@ -179,12 +197,12 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                   className="object-contain"
                 />
               </div>
-              {!isCollapsed && (
+              {!sidebarCollapsed && (
                 <div className="min-w-0 ml-3">
                   <h1 className="text-sm font-black tracking-tight text-neutral-900 truncate leading-none">
                     {t('brand.name', 'Beautiful Gate Seremban')}
                   </h1>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#F37021] block mt-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-700 block mt-1">
                     {t('adminNav.controlTower', 'Control Tower')}
                   </span>
                 </div>
@@ -195,6 +213,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => setIsCollapsed(!isCollapsed)}
+              aria-expanded={!isCollapsed}
+              aria-controls="admin-sidebar-navigation"
               className="hidden md:flex h-7 w-7 items-center justify-center rounded-lg text-neutral-400 hover:text-neutral-900 hover:bg-neutral-100 transition-colors cursor-pointer shrink-0"
               aria-label={isCollapsed ? t('adminNav.expandSidebar', 'Expand Sidebar') : t('adminNav.collapseSidebar', 'Collapse Sidebar')}
               title={isCollapsed ? t('adminNav.expandSidebar', 'Expand Sidebar') : t('adminNav.collapseSidebar', 'Collapse Sidebar')}
@@ -213,10 +233,10 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           </div>
 
           {/* Navigation Groups */}
-          <nav className="space-y-6 w-full">
+          <nav id="admin-sidebar-navigation" className="space-y-6 w-full">
             {navItems.map((group, gIdx) => (
               <div key={gIdx} className="space-y-1 w-full">
-                {!isCollapsed && (
+                {!sidebarCollapsed && (
                   <p className="px-3 text-[10px] font-bold uppercase tracking-widest text-neutral-400 mb-2">
                     {group.group}
                   </p>
@@ -228,30 +248,16 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                       <Link
                         key={item.href}
                         href={item.href}
-                        title={isCollapsed ? item.name : undefined}
-                        className={`group relative flex items-center ${isCollapsed ? 'justify-center p-2.5' : 'justify-between px-3 py-2.5'
-                          } rounded-xl text-xs font-semibold transition-all duration-150 ${item.isActive
-                            ? 'bg-[#F37021] text-white shadow-xs font-bold'
+                        aria-label={sidebarCollapsed ? item.name : undefined}
+                        aria-current={item.isActive ? 'page' : undefined}
+                        title={sidebarCollapsed ? item.name : undefined}
+                        className={`group relative flex min-h-11 items-center ${sidebarCollapsed ? 'justify-center p-2.5' : 'px-3 py-2.5'
+                          } rounded-xl text-sm font-medium transition-colors ${item.isActive
+                            ? 'bg-slate-900 text-white'
                             : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100/80'
                           }`}
                       >
-                        <div className={`flex items-center ${isCollapsed ? 'justify-center' : 'gap-3 min-w-0'}`}>
-                          <Icon className={`h-4 w-4 shrink-0 transition-colors ${item.isActive ? 'text-white' : 'text-neutral-400 group-hover:text-neutral-800'
-                            }`} />
-                          {!isCollapsed && (
-                            <span className="truncate">{item.name}</span>
-                          )}
-                        </div>
-
-                        {item.badge !== null && !isCollapsed && (
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold leading-none ${item.isActive ? 'bg-white text-[#F37021]' : item.badgeColor || 'bg-neutral-200 text-neutral-700'
-                            }`}>
-                            {item.badge}
-                          </span>
-                        )}
-                        {item.badge !== null && isCollapsed && (
-                          <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[#F37021] ring-2 ring-white" />
-                        )}
+                        {sidebarCollapsed ? <Icon className="size-5" aria-hidden="true" /> : <span>{item.name}</span>}
                       </Link>
                     );
                   })}
@@ -263,7 +269,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
         {/* Bottom Profile & Logout Card */}
         <div className="p-3 sm:p-4 border-t border-neutral-200/80 bg-neutral-50/60">
-          {!isCollapsed ? (
+          {!sidebarCollapsed ? (
             <div className="rounded-xl border border-neutral-200/80 bg-white p-3 shadow-2xs space-y-2.5">
               <div
                 onClick={() => setIsProfileModalOpen(true)}
@@ -366,7 +372,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               >
                 <Bell className="h-4 w-4" />
                 {totalAlertsCount > 0 && (
-                  <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#F37021] text-[9px] font-bold text-white shadow-2xs">
+                  <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-slate-700 text-[9px] font-bold text-white shadow-2xs">
                     {totalAlertsCount}
                   </span>
                 )}
@@ -379,19 +385,29 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                     <span className="text-xs font-bold text-neutral-900">
                       {t('adminNav.actionItems', 'Action Items')}
                     </span>
-                    <span className="text-[10px] font-mono text-[#F37021] font-bold">
+                    <span className="text-[10px] font-mono text-slate-700 font-bold">
                       {totalAlertsCount} {t('adminNav.pendingAlert', 'Pending')}
                     </span>
                   </div>
 
                   <div className="space-y-1.5 text-xs max-h-60 overflow-y-auto">
+                    {resetLoadFailed && <p role="status" className="p-2 text-neutral-600">Password reset requests could not be loaded.</p>}
+                    {resetRequests.map(request => (
+                      <button key={request.profile_id} type="button" onClick={() => {
+                        setActiveReset(request);
+                        setIsNotificationsOpen(false);
+                      }} className="block w-full rounded-xl p-2 text-left transition-colors hover:bg-slate-50">
+                        <span className="block font-bold text-neutral-900">Password reset · {request.profiles.full_name}</span>
+                        <span className="block break-all text-neutral-500">{request.profiles.email}</span>
+                      </button>
+                    ))}
                     {pendingBookingsCount > 0 && (
                       <Link
                         href="/admin/dispatch"
                         onClick={() => setIsNotificationsOpen(false)}
-                        className="flex items-center gap-2.5 p-2 rounded-xl hover:bg-orange-50/60 transition-colors"
+                        className="flex items-center gap-2.5 p-2 rounded-xl hover:bg-slate-50/60 transition-colors"
                       >
-                        <Car className="h-4 w-4 text-[#F37021] shrink-0" />
+                        <Car className="h-4 w-4 text-slate-700 shrink-0" />
                         <div className="min-w-0">
                           <p className="font-bold text-neutral-900">
                             {pendingBookingsCount} {t('admin.pendingBookingsAlert', 'Pending Transit Bookings')}
@@ -459,6 +475,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       </div>
 
       {/* Admin Profile Modal */}
+      {activeReset && <PasswordResetDialog request={activeReset}
+        onClose={() => setActiveReset(null)}
+        onReset={() => setResetRequests(items => items.filter(item => item.profile_id !== activeReset.profile_id))} />}
       {isProfileModalOpen && (
         <ProfileModal
           isOpen={isProfileModalOpen}

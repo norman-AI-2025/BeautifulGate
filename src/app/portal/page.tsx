@@ -1,38 +1,28 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { useApp } from '@/context/AppContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { BookingProgress } from '@/components/BookingProgress';
 import { WeeklyTimetable } from '@/components/WeeklyTimetable';
-import { VanFloorPlanModal } from '@/components/VanFloorPlanModal';
+import { TransitBookingForm } from '@/components/TransitBookingForm';
 import { LinearStageIndicator } from '@/components/LinearStageIndicator';
 import { ServiceRatingCard } from '@/components/ServiceRatingCard';
 import { TransitDonationModal } from '@/components/TransitDonationModal';
-import { ProfileModal } from '@/components/ProfileModal';
-import { UserAvatar } from '@/components/UserAvatar';
 import { groupBookingsIntoServices } from '@/lib/transitService';
 import { 
   Car, 
   Sparkles, 
   Calendar, 
   Clock, 
-  MapPin, 
-  ShieldCheck, 
-  CheckCircle2, 
-  AlertCircle, 
-  XCircle, 
   HeartHandshake, 
-  Plus, 
-  ChevronRight, 
-  Star,
-  Check,
   ChevronDown,
-  ChevronUp,
-  Camera,
   Phone,
   MessageSquare,
+  MapPin,
+  UserRound,
   Wrench
 } from 'lucide-react';
 import { TransitBooking, TransitService } from '@/types';
@@ -60,8 +50,6 @@ export default function MobileArtisanPortalPage() {
     }
   }, [isLoaded, currentUser, router]);
 
-  const driverProfile = profiles.find(p => p.role === 'driver');
-
   // Beneficiary Access Control:
   // - 'resident' and 'daycare': access both van bookings and workshop income tracking
   // - 'non_resident': ONLY access booking van function
@@ -81,13 +69,9 @@ export default function MobileArtisanPortalPage() {
   // Van Transit Sub-Tabs: "book" | "status"
   const [transitTab, setTransitTab] = useState<'book' | 'status'>('book');
 
-  // Timetable booking modal state
-  const [modalSlot, setModalSlot] = useState<{ day: string; slot: string } | null>(null);
   const [justBookedId, setJustBookedId] = useState<string | null>(null);
   const [selectedDonationBooking, setSelectedDonationBooking] = useState<TransitBooking | null>(null);
-  // USER SPEC: minimize completed and rated services, click to expand, default minimized
-  const [isCompletedExpanded, setIsCompletedExpanded] = useState<boolean>(false);
-  const [isProfileModalOpen, setIsProfileModalOpen] = useState<boolean>(false);
+  const [completedTripSelections, setCompletedTripSelections] = useState<Record<string, 'outbound' | 'return'>>({});
 
   // User's specific bookings
   const userBookings = useMemo(() => {
@@ -116,17 +100,167 @@ export default function MobileArtisanPortalPage() {
 
   const declinedServices = useMemo(() => userServices.filter(s => s.isDeclined), [userServices]);
 
+  const pickupInProgress = activeServices.find(service => service.activeLeg.status === 'en_route_pickup');
+  const pickupServiceId = pickupInProgress?.id;
+  const pickupLegId = pickupInProgress?.activeLeg.id;
+  const focusedPickupLeg = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!isLoaded || !currentUser || !pickupLegId || focusedPickupLeg.current === pickupLegId || selectedDonationBooking) return;
+
+    const frame = requestAnimationFrame(() => {
+      if (mainTab !== 'transit' || transitTab !== 'status') {
+        setMainTab('transit');
+        setTransitTab('status');
+        return;
+      }
+      const card = document.getElementById(`ride-${pickupServiceId}`);
+      if (!card) return;
+      focusedPickupLeg.current = pickupLegId;
+      card.focus({ preventScroll: true });
+      card.scrollIntoView({
+        block: 'start',
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [currentUser, isLoaded, mainTab, pickupLegId, pickupServiceId, selectedDonationBooking, transitTab]);
+
   // Total active or pending trips (plus unreviewed completed trips needing rating action)
   const activeAlertCount = pendingServices.length + activeServices.length + unreviewedCompletedServices.length;
 
-  const handleSlotSelect = (dayName: string, timeSlot: string) => {
-    setModalSlot({ day: dayName, slot: timeSlot });
-  };
-
   const handleBookingSuccess = (id: string) => {
     setJustBookedId(id);
-    setTransitTab('status'); // Auto switch to status tab as requested!
+    setTransitTab('status');
   };
+
+  function renderService(service: TransitService) {
+    const canSwitchTrips = service.isCompleted && service.isRoundtrip && Boolean(service.returnLeg);
+    const selectedTrip = completedTripSelections[service.id] ?? 'outbound';
+    const leg = service.isCompleted
+      ? (canSwitchTrips && selectedTrip === 'return' ? service.returnLeg! : service.outbound)
+      : service.activeLeg;
+    const isReturn = leg === service.returnLeg;
+    const driver = profiles.find(profile => profile.role === 'driver'
+      && (profile.id === leg.assigned_driver || profile.full_name === leg.assigned_driver));
+    const driverPhone = driver?.phone?.replace(/[^+0-9]/g, '');
+    const showDriver = !service.isPending && !service.isDeclined && !service.isCompleted;
+    const ratingBooking = service.returnLeg || service.outbound;
+    const donation = service.returnLeg?.donation || service.outbound.donation;
+
+    return (
+      <article
+        key={service.id}
+        id={`ride-${service.id}`}
+        tabIndex={-1}
+        className={`scroll-mt-4 overflow-hidden rounded-3xl border bg-white shadow-sm focus:outline-2 focus:outline-offset-2 focus:outline-orange-600 ${
+          leg.status === 'en_route_pickup' ? 'border-orange-300 ring-2 ring-orange-100' : 'border-neutral-200'
+        }`}
+      >
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-orange-100 bg-linear-to-br from-orange-50 via-amber-50/60 to-white px-4 py-4 sm:px-5">
+          <div className="flex min-w-0 items-center gap-3">
+            <div>
+              <h3 className="text-xl leading-tight font-bold tracking-tight text-neutral-950">{leg.appointment_time}</h3>
+              <p className="mt-0.5 text-sm text-neutral-700">{leg.date || service.date}</p>
+            </div>
+          </div>
+          {service.isDeclined ? (
+            <span className="rounded-full bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-800">{t('adminTable.declined', 'Declined')}</span>
+          ) : service.isPending && (
+            <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900">{t('adminTable.pending', 'Pending')}</span>
+          )}
+        </header>
+
+        <div className="space-y-4 p-4 sm:p-5">
+          {canSwitchTrips && (
+            <div className="grid grid-cols-2 gap-1 rounded-2xl bg-neutral-100 p-1" role="group" aria-label={t('portalStatus.tripDetails', 'Trip details')}>
+              {(['outbound', 'return'] as const).map(trip => (
+                <button
+                  key={trip}
+                  type="button"
+                  aria-pressed={selectedTrip === trip}
+                  onClick={() => setCompletedTripSelections(previous => ({ ...previous, [service.id]: trip }))}
+                  className="min-h-11 rounded-xl px-3 text-sm font-semibold text-neutral-600 transition-all duration-300 ease-out hover:bg-white/60 aria-pressed:bg-white aria-pressed:text-orange-800 aria-pressed:shadow-sm"
+                >
+                  {trip === 'outbound' ? t('portalStatus.goTrip', 'Go trip') : t('portalStatus.returnTrip', 'Return trip')}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+            <p className="inline-flex items-center gap-2 rounded-full bg-neutral-100 px-3 py-1.5 font-semibold text-neutral-900">
+              {isReturn ? t('admin.returnTrip', 'Return: Hospital → Home') : t('admin.goTrip', 'Go: Home → Hospital')}
+            </p>
+            {!isReturn && service.returnLeg && !service.isCompleted && (
+              <p className="text-neutral-600">{t('admin.returnScheduledAt', 'Return at {time}').replace('{time}', service.returnLeg.appointment_time)}</p>
+            )}
+          </div>
+          <dl className="relative space-y-4 before:absolute before:top-4 before:bottom-5 before:left-3.5 before:border-l-2 before:border-dashed before:border-orange-200">
+            <div className="relative pl-10">
+              <span className="absolute top-0 left-0 grid size-7 place-items-center rounded-full border border-orange-200 bg-orange-50" aria-hidden="true">
+                <span className="size-2 rounded-full bg-orange-700" />
+              </span>
+              <dt className="text-sm font-medium text-neutral-600">{t('bookingFlow.pickupLabel', 'Pickup address')}</dt>
+              <dd className="break-words font-semibold text-neutral-950">{leg.pickup_address}</dd>
+            </div>
+            <div className="relative pl-10">
+              <span className="absolute top-0 left-0 grid size-7 place-items-center rounded-full bg-orange-700 text-white" aria-hidden="true">
+                <MapPin className="size-4" />
+              </span>
+              <dt className="text-sm font-medium text-neutral-600">{t('bookingFlow.destination', 'Destination address')}</dt>
+              <dd className="break-words font-semibold text-neutral-950">{leg.hospital_name}</dd>
+            </div>
+          </dl>
+
+          {!service.isDeclined && (
+            <div className="rounded-2xl border border-neutral-200 bg-neutral-50 px-3 sm:px-4">
+              <LinearStageIndicator key={leg.id} status={leg.status} timestamps={leg.timestamps} />
+            </div>
+          )}
+
+          {showDriver && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-100 bg-emerald-50/50 p-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-emerald-100 text-emerald-800">
+                  <UserRound className="size-4" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-emerald-900">{t('portalStatus.driver', 'Driver')}</p>
+                  <p className="break-words text-sm font-semibold text-neutral-950">{driver?.full_name || leg.assigned_driver}</p>
+                </div>
+              </div>
+              {driverPhone && (
+                <div className="flex flex-wrap gap-2">
+                  <a href={`tel:${driverPhone}`} className="flex min-h-11 items-center gap-1.5 rounded-xl border border-emerald-200 bg-white px-3 text-sm font-semibold text-emerald-950 hover:bg-emerald-100">
+                    <Phone className="size-4" aria-hidden="true" /> {t('vanInfo.call', 'Call')}
+                  </a>
+                  <a href={`https://wa.me/${driverPhone.replace(/\D/g, '')}`} target="_blank" rel="noopener noreferrer" className="flex min-h-11 items-center gap-1.5 rounded-xl bg-emerald-800 px-3 text-sm font-semibold text-white hover:bg-emerald-900">
+                    <MessageSquare className="size-4" aria-hidden="true" /> {t('vanInfo.whatsapp', 'WhatsApp')}
+                  </a>
+                </div>
+              )}
+            </div>
+          )}
+
+          {service.isCompleted && !service.isDeclined && (
+            <div className="space-y-2">
+              <ServiceRatingCard booking={ratingBooking} />
+              <button type="button" onClick={() => setSelectedDonationBooking(ratingBooking)} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-neutral-200 px-3 text-sm font-semibold text-neutral-800 hover:bg-neutral-50">
+                <HeartHandshake className="size-4" aria-hidden="true" />
+                {donation ? t('donation.donated', 'Donation Completed') : t('donation.button', 'Make a Transit Donation (Cash / QR)')}
+              </button>
+            </div>
+          )}
+
+          {service.isDeclined && (
+            <button type="button" onClick={() => setTransitTab('book')} className="min-h-11 text-sm font-semibold text-orange-800 hover:underline">
+              {t('portalStatus.bookAnotherSlot', 'Book another slot')}
+            </button>
+          )}
+        </div>
+      </article>
+    );
+  }
 
   const artisanStats = currentUser ? getArtisanStats(currentUser.id) : null;
   const userRecentLogs = (currentUser 
@@ -147,92 +281,45 @@ export default function MobileArtisanPortalPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] text-neutral-900 pb-28">
-      {/* Top Mobile Bar */}
-      <div className="bg-[#18181B] text-white border-b border-neutral-800 shadow-xs sticky top-0 z-30">
-        <div className="max-w-2xl mx-auto px-4 py-3 sm:py-4">
-          <div className="flex items-center justify-between gap-2">
-            <div 
-              onClick={() => setIsProfileModalOpen(true)}
-              className="flex items-center gap-3 cursor-pointer group"
-              title={t('profile.editMyProfile', 'Click to edit your profile and photo')}
+    <div className="beneficiary-portal min-h-screen bg-[#f8fafc] text-neutral-900 pb-28">
+      {canAccessIncome && (
+        <nav aria-label={t('nav.portal', 'Beneficiary Portal')} className="mx-auto max-w-2xl px-4 pt-4">
+          <div className="inline-flex rounded-full border border-neutral-200 bg-white p-1">
+            <button
+              type="button"
+              onClick={() => setMainTab('transit')}
+              aria-pressed={mainTab === 'transit'}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all tap-target ${
+                mainTab === 'transit'
+                  ? 'bg-orange-100 text-orange-950'
+                  : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-950'
+              }`}
             >
-              <div className="relative group shrink-0">
-                <UserAvatar
-                  src={currentUser?.avatar_url}
-                  name={currentUser?.full_name || 'Beneficiary'}
-                  size={44}
-                  className="rounded-2xl border-2 border-orange-400/80 shadow-xs group-hover:border-white transition-colors"
-                />
-                <div className="absolute inset-0 rounded-2xl bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                  <Camera className="h-4 w-4 text-white" />
-                </div>
-              </div>
-
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] uppercase font-bold tracking-widest text-[#F37021]">
-                    {t('nav.portal', 'Beneficiary Portal')}
-                  </span>
-                </div>
-                <h1 className="text-base sm:text-lg font-extrabold tracking-tight group-hover:text-orange-200 transition-colors">
-                  {currentUser?.full_name || t('common.user', 'Beneficiary')}
-                </h1>
-                <p className="text-xs text-orange-200 flex items-center gap-1.5 mt-0.5">
-                  <span className="inline-block h-2 w-2 rounded-full bg-[#F37021]" />
-                  <span>
-                    {beneficiaryType === 'daycare'
-                      ? t('profile.beneficiaryDaycareBadge', 'Daycare')
-                      : beneficiaryType === 'non_resident'
-                      ? t('profile.beneficiaryNonResidentBadge', 'Non-Resident')
-                      : t('profile.beneficiaryResidentBadge', 'Resident')}
-                  </span>
-                  <span>·</span>
-                  <span>{currentUser?.mobility_type || 'Wheelchair Transit'}</span>
-                </p>
-              </div>
-            </div>
-
-            {/* Main Navigation: Switcher for Residents/Daycare */}
-            <div className="flex items-center gap-2">
-              {canAccessIncome && (
-                <div className="flex rounded-full bg-white/10 p-1 border border-white/10">
-                  <button
-                    type="button"
-                    onClick={() => setMainTab('transit')}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all tap-target ${
-                      mainTab === 'transit'
-                        ? 'bg-[#F37021] text-white shadow-sm font-black'
-                        : 'text-neutral-300 hover:text-white'
-                    }`}
-                  >
-                    <Car className="h-3.5 w-3.5" />
-                    <span className="hidden xs:inline">{t('portal.vanTransit', 'Transit')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMainTab('earnings')}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all tap-target ${
-                      mainTab === 'earnings'
-                        ? 'bg-[#F37021] text-white shadow-sm font-black'
-                        : 'text-neutral-300 hover:text-white'
-                    }`}
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    <span className="hidden xs:inline">{t('portal.myEarnings', 'Earnings')}</span>
-                  </button>
-                </div>
-              )}
-            </div>
+              <Car className="h-3.5 w-3.5" />
+              <span>{t('portal.vanTransit', 'Transit')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMainTab('earnings')}
+              aria-pressed={mainTab === 'earnings'}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all tap-target ${
+                mainTab === 'earnings'
+                  ? 'bg-orange-100 text-orange-950'
+                  : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-950'
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>{t('portal.myEarnings', 'Earnings')}</span>
+            </button>
           </div>
-        </div>
-      </div>
+        </nav>
+      )}
 
       <main className="max-w-2xl mx-auto px-4 pt-4 sm:pt-6 space-y-5">
         {/* ============================================================== */}
         {/* ======== TRI-LANGUAGE VEHICLE MAINTENANCE ADVISORY =========== */}
         {/* ============================================================== */}
-        {maintenanceNotice && (
+        {transitTab === 'book' && maintenanceNotice && (
           <div className="rounded-2xl border-2 border-amber-400 bg-gradient-to-br from-amber-50/95 via-orange-50/70 to-amber-100/40 p-4 sm:p-5 shadow-sm space-y-3.5 animate-in fade-in-50">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200/80 pb-3">
               <div className="flex items-center gap-2">
@@ -344,448 +431,55 @@ export default function MobileArtisanPortalPage() {
             </div>
 
             {/* Just Booked Notification Banner */}
-            {justBookedId && (
-              <div className="rounded-2xl border-2 border-emerald-400 bg-emerald-50 p-4 flex items-start justify-between gap-3 shadow-xs">
-                <div className="flex items-start gap-2.5">
-                  <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
-                  <div>
-                    <h4 className="text-xs font-bold text-emerald-950">
-                      {t('portalStatus.bookingSubmittedSuccess', 'Booking Submitted Successfully!')}
-                    </h4>
-                    <p className="text-[11px] text-emerald-800 mt-0.5">
-                      {t('portalStatus.pendingApprovalDesc', 'Your transit request is now Pending Administrator Approval. You can monitor its progression below.')}
-                    </p>
-                  </div>
+            {transitTab === 'status' && justBookedId && (
+              <div className="overflow-hidden rounded-3xl border border-emerald-100 bg-white text-center shadow-sm">
+                <BookingProgress completed={5} />
+                <div className="flex items-center justify-between gap-3 px-4 py-3 text-left">
+                  <p role="status" className="text-sm font-semibold text-emerald-900">
+                    {t('portalStatus.bookingSubmittedSuccess', 'Booking Submitted Successfully!')}
+                  </p>
+                  <button type="button" onClick={() => setJustBookedId(null)} className="min-h-11 shrink-0 px-2 text-sm font-semibold text-neutral-700 hover:text-neutral-950">
+                    {t('portalStatus.dismiss', 'Dismiss')}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setJustBookedId(null)}
-                  className="text-emerald-700 text-xs font-bold hover:underline"
-                >
-                  {t('portalStatus.dismiss', 'Dismiss')}
-                </button>
               </div>
             )}
 
             {/* ----------------- SUB-VIEW 1: BOOK A SERVICE ----------------- */}
             {transitTab === 'book' && (
               <div className="space-y-4">
-                {/* Timetable matching user image */}
-                <WeeklyTimetable
-                  bookings={bookings}
-                  onSelectSlot={handleSlotSelect}
-                />
+                <WeeklyTimetable>
+                  {(date, legacyDate, onProgress) => (
+                    <TransitBookingForm key={date} date={date} legacyDate={legacyDate} onProgress={onProgress} onSuccess={handleBookingSuccess} />
+                  )}
+                </WeeklyTimetable>
               </div>
             )}
 
             {/* ----------------- SUB-VIEW 2: BOOKING STATUS ----------------- */}
             {transitTab === 'status' && (
-              <div className="space-y-5">
-                {/* 1. Active / Approved Transit Trips (with Live Status Bar) */}
-                {activeServices.length > 0 && (
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold uppercase tracking-wider text-neutral-800">
-                        {t('portalStatus.approvedMission', 'Approved Transit Mission')} ({activeServices.length})
-                      </span>
-                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 border border-emerald-300 px-2.5 py-0.5 rounded-full">
-                        {t('portalStatus.vehicleAssigned', 'Vehicle Assigned')}
-                      </span>
-                    </div>
-
-                    {activeServices.map((service) => {
-                      const leg = service.activeLeg;
-                      const isReturnPhase = service.currentPhase === 'return';
-
-                      return (
-                        <div
-                          key={service.id}
-                          className="rounded-2xl border border-neutral-200 bg-white p-5 sm:p-6 shadow-xs space-y-4"
-                        >
-                          {/* Seamless phase switch notice when outbound is completed and return is active */}
-                          {isReturnPhase && service.isRoundtrip && (
-                            <div className="rounded-2xl bg-amber-50 border border-amber-300 p-3 text-xs font-bold text-amber-950 flex items-center gap-2">
-                              <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-                              <span>{t('admin.outboundCompletedSwitching', 'Home → Hospital completed · Switched to Hospital → Home journey')}</span>
-                            </div>
-                          )}
-
-                          {/* Header Details: Prioritize Time, Date & Destination */}
-                          <div className="space-y-1.5 border-b border-neutral-100 pb-3">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="font-mono text-xs font-black bg-[#F37021] text-white px-2.5 py-1 rounded-lg shadow-2xs">
-                                {leg.appointment_time}
-                              </span>
-                              <span className="text-xs font-bold text-neutral-600 bg-neutral-100 border border-neutral-200 px-2.5 py-1 rounded-lg">
-                                {leg.date || t('common.today', 'Today')}
-                              </span>
-                              <span className={`text-[11px] font-extrabold px-2.5 py-0.5 rounded-lg border ${
-                                isReturnPhase
-                                  ? 'bg-amber-100 text-amber-950 border-amber-300'
-                                  : 'bg-blue-100 text-blue-950 border-blue-300'
-                              }`}>
-                                {isReturnPhase ? t('admin.returnTrip', 'Return: Hospital → Home') : t('admin.goTrip', 'Go: Home → Hospital')}
-                              </span>
-                              {service.isRoundtrip && !isReturnPhase && service.returnLeg && (
-                                <span className="text-[10px] font-bold text-neutral-500 bg-neutral-100 px-2 py-0.5 rounded-md border border-neutral-200">
-                                  {t('admin.leg1Outbound', 'Leg 1')} · {t('admin.returnScheduledAt', 'Return at {time}').replace('{time}', service.returnLeg.appointment_time)}
-                                </span>
-                              )}
-                            </div>
-                            <div>
-                              <h3 className="text-xl font-black text-neutral-900 tracking-tight">
-                                {leg.hospital_name}
-                              </h3>
-                              <p className="text-xs font-semibold text-neutral-600 mt-0.5">
-                                {leg.clinic_department}
-                              </p>
-                            </div>
-                          </div>
-
-                          {/* Status Bar */}
-                          <div className="rounded-2xl bg-neutral-50 p-3 border border-neutral-200">
-                            <LinearStageIndicator
-                              status={leg.status}
-                              timestamps={leg.timestamps}
-                            />
-                          </div>
-
-                          {/* Driver & Van Info with Call and WhatsApp Buttons */}
-                          <div className="rounded-2xl border border-neutral-200 bg-neutral-50/80 p-3.5 space-y-3">
-                            <div className="flex items-center justify-between">
-                              <div>
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
-                                  {t('portalStatus.operator', 'Operator')}
-                                </span>
-                                <p className="font-extrabold text-neutral-900 text-sm mt-0.5">
-                                  {leg.assigned_driver}
-                                </p>
-                                <p className="text-[11px] text-[#F37021] font-bold mt-0.5">
-                                  Toyota HiAce Commuter ({leg.assigned_vehicle.plate})
-                                </p>
-                              </div>
-
-                              {/* Direct Call & WhatsApp Buttons */}
-                              <div className="flex items-center gap-2">
-                                <a
-                                  href={`tel:${driverProfile?.phone || leg.phone || '+60169759883'}`}
-                                  className="h-9 px-3 rounded-xl border border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-900 font-extrabold text-xs flex items-center gap-1.5 tap-target shadow-2xs hover:shadow-xs transition-all active:scale-95"
-                                  title={t('vanInfo.call', 'Call')}
-                                >
-                                  <Phone className="h-3.5 w-3.5 text-emerald-600" />
-                                  <span>{t('vanInfo.call', 'Call')}</span>
-                                </a>
-
-                                <a
-                                  href={`https://wa.me/${(driverProfile?.phone || '+60169759883').replace(/[^0-9]/g, '')}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="h-9 px-3 rounded-xl border border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-900 font-extrabold text-xs flex items-center gap-1.5 tap-target shadow-2xs hover:shadow-xs transition-all active:scale-95"
-                                  title={t('vanInfo.whatsapp', 'WhatsApp')}
-                                >
-                                  <MessageSquare className="h-3.5 w-3.5 text-emerald-600" />
-                                  <span>{t('vanInfo.whatsapp', 'WhatsApp')}</span>
-                                </a>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {/* 2. Pending Services (Awaiting Administrator Approval) */}
-                {pendingServices.length > 0 && (
-                  <div className="space-y-3">
-                    <span className="text-xs font-bold uppercase tracking-wider text-amber-800">
-                      {t('portalStatus.pendingApproval', 'Pending Administrator Approval')} ({pendingServices.length})
-                    </span>
-
-                    {pendingServices.map((service) => {
-                      const outbound = service.outbound;
-                      return (
-                        <div
-                          key={service.id}
-                          className="rounded-xl border border-amber-300 bg-amber-50/70 p-4 shadow-xs space-y-3"
-                        >
-                          <div className="flex items-start justify-between">
-                            <div className="flex items-center gap-2">
-                              <div className="h-7 w-7 rounded-full bg-yellow-400 text-yellow-950 flex items-center justify-center font-bold text-xs">
-                                !
-                              </div>
-                              <div>
-                                <h4 className="text-sm font-bold text-neutral-900">
-                                  {outbound.hospital_name}
-                                </h4>
-                                <p className="text-[11px] text-neutral-600">
-                                  {outbound.clinic_department} · {t('admin.timeSlot', 'Slot')}: {outbound.appointment_time}
-                                  {service.isRoundtrip && service.returnLeg && (
-                                    <span> | Return: {service.returnLeg.appointment_time}</span>
-                                  )}
-                                </p>
-                                <span className="inline-block mt-1 text-[10px] font-extrabold px-2 py-0.5 rounded-md border bg-blue-100 text-blue-950 border-blue-300">
-                                  {service.isRoundtrip ? t('admin.roundtripService', 'Roundtrip Service') : t('admin.goTrip', 'Go: Home → Hospital')}
-                                </span>
-                              </div>
-                            </div>
-
-                            <span className="text-[10px] font-bold uppercase tracking-wider bg-yellow-400 text-yellow-950 px-2.5 py-1 rounded-full shadow-xs">
-                              {t('adminTable.pending', 'Pending')}
-                            </span>
-                          </div>
-
-                          <div className="rounded-xl bg-white/80 p-3 text-xs border border-yellow-200">
-                            <p className="text-neutral-700 font-medium">
-                              {t('portalStatus.allocatedSeat', 'Allocated Seat:')} <span className="font-bold text-neutral-900">{outbound.assigned_space}</span>
-                            </p>
-                            <p className="text-[11px] text-neutral-500 mt-0.5">
-                              {t('portalStatus.pendingVerification', 'Supervisor will verify capacity and assign dispatch.')}
-                            </p>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {/* 2.5 Unreviewed Completed Services (Prominently displayed, not minimized before review) */}
-                {unreviewedCompletedServices.length > 0 && (
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="flex h-2.5 w-2.5 rounded-full bg-amber-500 animate-pulse" />
-                        <h3 className="text-sm font-black text-neutral-900 tracking-tight">
-                          {t('portalStatus.rateRecentTrip', 'Ride Completed · Please Rate Your Transit Experience')}
-                        </h3>
-                      </div>
-                      <span className="text-[10px] font-bold text-amber-800 bg-amber-100 border border-amber-300 px-2.5 py-0.5 rounded-full">
-                        {unreviewedCompletedServices.length} {t('portalStatus.reviewPending', 'Review Pending')}
-                      </span>
-                    </div>
-
-                    {unreviewedCompletedServices.map((service) => {
-                      const representativeBooking = service.returnLeg || service.outbound;
-                      const donationRecord = service.returnLeg?.donation || service.outbound.donation;
-
-                      return (
-                        <div
-                          key={service.id}
-                          className="rounded-2xl border-2 border-amber-300/80 bg-white p-4 sm:p-5 shadow-sm space-y-4"
-                        >
-                          <div className="flex items-start justify-between gap-3">
-                            <div>
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <span className="text-[10px] font-mono text-neutral-500">
-                                  {t('portalStatus.completedRide', 'Completed Service')} · {service.date} · {service.outbound.appointment_time}
-                                  {service.isRoundtrip && service.returnLeg && ` ⇄ ${service.returnLeg.appointment_time}`}
-                                </span>
-                                <span className={`text-[9px] font-black px-1.5 py-0.5 rounded border ${
-                                  service.isRoundtrip
-                                    ? 'bg-amber-100 text-amber-950 border-amber-300'
-                                    : 'bg-blue-100 text-blue-950 border-blue-300'
-                                }`}>
-                                  {service.isRoundtrip ? t('admin.roundtripService', 'Roundtrip Service') : t('admin.goTrip', 'Go: Home → Hospital')}
-                                </span>
-                              </div>
-                              <h4 className="text-base font-bold text-neutral-900 mt-0.5">
-                                {service.outbound.hospital_name}
-                              </h4>
-                              <p className="text-[11px] text-neutral-600">
-                                {service.isRoundtrip
-                                  ? `${service.outbound.pickup_address} ⇄ ${service.outbound.hospital_name}`
-                                  : `${service.outbound.pickup_address} → ${service.outbound.hospital_name}`}
-                              </p>
-                            </div>
-                            <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 border border-emerald-200 px-2.5 py-0.5 rounded-full shrink-0">
-                              {t('portalStatus.arrivedSafe', 'Arrived & Safe')}
-                            </span>
-                          </div>
-
-                          {/* Open Rating Card for unreviewed ride */}
-                          <ServiceRatingCard booking={representativeBooking} />
-
-                          {/* Voluntary Transit Donation Button */}
-                          <button
-                            type="button"
-                            onClick={() => setSelectedDonationBooking(representativeBooking)}
-                            className={`w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-2 tap-target transition-all ${
-                              donationRecord
-                                ? 'border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                                : 'border border-neutral-200 bg-neutral-50 hover:bg-orange-50 hover:border-orange-200 text-neutral-700 hover:text-[#F37021]'
-                            }`}
-                          >
-                            {!donationRecord && <HeartHandshake className="h-4 w-4 text-[#F37021]" />}
-                            {donationRecord ? (
-                              <span>
-                                {t('donation.donated', 'Donation Completed')}: <span className="font-mono font-extrabold text-emerald-950">RM {donationRecord.amount.toFixed(2)}</span> ({donationRecord.method === 'cash' ? t('donation.cashToDriver', 'Cash to Driver') : t('donation.qrDuitNow', 'DuitNow QR')})
-                              </span>
-                            ) : (
-                              <span>{t('donation.button', 'Make a Transit Donation (Cash / QR)')}</span>
-                            )}
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {/* 3. Completed & Rated Services (Collapsible Accordion) */}
+              <div className="space-y-4">
+                {pickupInProgress && renderService(pickupInProgress)}
+                {activeServices.filter(service => service.id !== pickupServiceId).map(renderService)}
+                {pendingServices.map(renderService)}
+                {unreviewedCompletedServices.map(renderService)}
                 {reviewedCompletedServices.length > 0 && (
-                  <div className="rounded-2xl border border-neutral-200 bg-white overflow-hidden shadow-xs transition-all">
-                    {/* Collapsible Header Accordion Toggle */}
-                    <button
-                      type="button"
-                      onClick={() => setIsCompletedExpanded(!isCompletedExpanded)}
-                      className="w-full p-4 sm:p-5 flex items-center justify-between text-left hover:bg-neutral-50/80 transition-colors tap-target gap-3"
-                    >
-                      <div className="flex items-center gap-3">
-                        <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-700 shadow-xs shrink-0">
-                          <CheckCircle2 className="h-5 w-5" />
-                        </div>
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <h4 className="text-xs sm:text-sm font-extrabold text-neutral-900">
-                              {t('portalStatus.completedAndRated', 'Completed & Rated Services')}
-                            </h4>
-                            <span className="font-mono text-[10px] font-black px-2 py-0.5 rounded-full bg-neutral-100 text-neutral-700 border border-neutral-200">
-                              {reviewedCompletedServices.length}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-neutral-500 font-medium mt-0.5">
-                            {t('portalStatus.completedSummary', '{count} past service(s) safely completed').replace('{count}', String(reviewedCompletedServices.length))}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="text-[10px] font-bold text-neutral-500 hidden sm:inline-block">
-                          {isCompletedExpanded ? t('portalStatus.clickToCollapse', 'Click to collapse') : t('portalStatus.clickToExpand', 'Click to expand')}
-                        </span>
-                        <div className="h-7 w-7 rounded-full bg-neutral-100 flex items-center justify-center text-neutral-600 transition-transform">
-                          {isCompletedExpanded ? (
-                            <ChevronUp className="h-4 w-4 stroke-[2.5]" />
-                          ) : (
-                            <ChevronDown className="h-4 w-4 stroke-[2.5]" />
-                          )}
-                        </div>
-                      </div>
-                    </button>
-
-                    {/* Expandable Content Body */}
-                    {isCompletedExpanded && (
-                      <div className="p-4 sm:p-5 pt-0 space-y-4 border-t border-neutral-100 bg-neutral-50/40">
-                        {reviewedCompletedServices.map((service) => {
-                          const representativeBooking = service.returnLeg || service.outbound;
-                          const donationRecord = service.returnLeg?.donation || service.outbound.donation;
-
-                          return (
-                            <div
-                              key={service.id}
-                              className="rounded-2xl border border-neutral-200 bg-white p-4 sm:p-5 shadow-xs space-y-3"
-                            >
-                              <div className="flex items-center justify-between">
-                                <div>
-                                  <div className="flex items-center gap-2 flex-wrap">
-                                    <span className="text-[10px] font-mono text-neutral-400">
-                                      {t('portalStatus.completedRide', 'Completed Service')} · {service.date} · {service.outbound.appointment_time}
-                                      {service.isRoundtrip && service.returnLeg && ` ⇄ ${service.returnLeg.appointment_time}`}
-                                    </span>
-                                    <span className={`text-[9px] font-black px-1.5 py-0.5 rounded border ${
-                                      service.isRoundtrip
-                                        ? 'bg-amber-100 text-amber-950 border-amber-300'
-                                        : 'bg-blue-100 text-blue-950 border-blue-300'
-                                    }`}>
-                                      {service.isRoundtrip ? t('admin.roundtripService', 'Roundtrip Service') : t('admin.goTrip', 'Go: Home → Hospital')}
-                                    </span>
-                                  </div>
-                                  <h4 className="text-base font-bold text-neutral-900 mt-0.5">
-                                    {service.outbound.hospital_name}
-                                  </h4>
-                                  <p className="text-[11px] text-neutral-600">
-                                    {service.isRoundtrip
-                                      ? `${service.outbound.pickup_address} ⇄ ${service.outbound.hospital_name}`
-                                      : `${service.outbound.pickup_address} → ${service.outbound.hospital_name}`}
-                                  </p>
-                                </div>
-                                <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 border border-emerald-200 px-2.5 py-0.5 rounded-full shrink-0">
-                                  {t('portalStatus.arrivedSafe', 'Arrived & Safe')}
-                                </span>
-                              </div>
-
-                              {/* Rating Component */}
-                              <ServiceRatingCard booking={representativeBooking} />
-
-                              {/* Voluntary Transit Donation Button */}
-                              <button
-                                type="button"
-                                onClick={() => setSelectedDonationBooking(representativeBooking)}
-                                className={`w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-2 tap-target transition-all ${
-                                  donationRecord
-                                    ? 'border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                                    : 'border border-neutral-200 bg-neutral-50 hover:bg-orange-50 hover:border-orange-200 text-neutral-700 hover:text-[#F37021]'
-                                }`}
-                              >
-                                {!donationRecord && <HeartHandshake className="h-4 w-4 text-[#F37021]" />}
-                                {donationRecord ? (
-                                  <span>
-                                    {t('donation.donated', 'Donation Completed')}: <span className="font-mono font-extrabold text-emerald-950">RM {donationRecord.amount.toFixed(2)}</span> ({donationRecord.method === 'cash' ? t('donation.cashToDriver', 'Cash to Driver') : t('donation.qrDuitNow', 'DuitNow QR')})
-                                  </span>
-                                ) : (
-                                  <span>{t('donation.button', 'Make a Transit Donation (Cash / QR)')}</span>
-                                )}
-                              </button>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
+                  <details className="group rounded-2xl border border-neutral-200 bg-white">
+                    <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-2xl px-4 py-3 font-semibold text-neutral-900 hover:bg-neutral-50 [&::-webkit-details-marker]:hidden">
+                      <span>{t('portalStatus.completedAndRated', 'Completed & Rated Services')} ({reviewedCompletedServices.length})</span>
+                      <ChevronDown className="size-4 shrink-0 motion-safe:transition-transform group-open:rotate-180" aria-hidden="true" />
+                    </summary>
+                    <div className="space-y-3 border-t border-neutral-100 bg-neutral-50 p-3">
+                      {reviewedCompletedServices.map(renderService)}
+                    </div>
+                  </details>
                 )}
-
-                {/* 4. Declined Services */}
-                {declinedServices.length > 0 && (
-                  <div className="space-y-3">
-                    <span className="text-xs font-bold uppercase tracking-wider text-red-600">
-                      {t('portalStatus.declinedRequests', 'Declined Requests')} ({declinedServices.length})
-                    </span>
-                    {declinedServices.map((service) => (
-                      <div key={service.id} className="rounded-2xl border border-red-200 bg-red-50 p-4 text-xs">
-                        <div className="flex items-center gap-2 text-red-800 font-bold mb-1">
-                          <XCircle className="h-4 w-4" />
-                          <span>{t('portalStatus.requestDeclinedFor', 'Request Declined for')} {service.outbound.appointment_time}</span>
-                        </div>
-                        <p className="text-red-700">
-                          {t('portalStatus.declinedReason', 'Destination: {hospital}. Slot exceeded maximum accessible van capacity. Please choose another timetable window.').replace('{hospital}', service.outbound.hospital_name)}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => setTransitTab('book')}
-                          className="mt-2 text-xs font-bold text-red-900 underline"
-                        >
-                          {t('portalStatus.bookAnotherSlot', 'Book another slot')} &rarr;
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {/* Empty State */}
+                {declinedServices.map(renderService)}
                 {userServices.length === 0 && (
-                  <div className="rounded-2xl border border-neutral-200 bg-white p-8 text-center space-y-3">
-                    <Calendar className="mx-auto h-10 w-10 text-neutral-400" />
-                    <h4 className="text-base font-bold text-neutral-900">
-                      {t('portalStatus.noBookingsYet', 'No Transit Bookings Yet')}
-                    </h4>
-                    <p className="text-xs text-neutral-500 max-w-sm mx-auto">
-                      {t('portal.noBookingsDesc', "You haven't scheduled any hospital van trips. Switch to the 'Book a Service' tab to reserve your seat.")}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setTransitTab('book')}
-                      className="px-5 py-2.5 rounded-xl bg-[#F37021] hover:bg-[#D9530F] text-white text-xs font-bold tap-target"
-                    >
-                      {t('portal.browseTimetable', 'Browse Timetable')}
+                  <div className="space-y-3 rounded-2xl border border-neutral-200 bg-white p-6 text-center">
+                    <p className="font-semibold text-neutral-900">{t('portalStatus.noBookingsYet', 'No Transit Bookings Yet')}</p>
+                    <button type="button" onClick={() => setTransitTab('book')} className="min-h-11 rounded-xl bg-orange-700 px-4 text-sm font-semibold text-white hover:bg-orange-800">
+                      {t('portal.bookService', 'Book a Service')}
                     </button>
                   </div>
                 )}
@@ -885,18 +579,6 @@ export default function MobileArtisanPortalPage() {
         )}
       </main>
 
-      {/* Van Floor Plan Modal */}
-      {modalSlot && (
-        <VanFloorPlanModal
-          isOpen={Boolean(modalSlot)}
-          selectedTimeSlot={modalSlot.slot}
-          selectedDay={modalSlot.day}
-          existingBookingsForSlot={bookings.filter(b => b.appointment_time.toLowerCase().includes(modalSlot.slot.toLowerCase()))}
-          onClose={() => setModalSlot(null)}
-          onBookingSuccess={handleBookingSuccess}
-        />
-      )}
-
       {/* Voluntary Transit Donation Modal (Replaces Boarding Pass) */}
       {selectedDonationBooking && (
         <TransitDonationModal
@@ -905,14 +587,6 @@ export default function MobileArtisanPortalPage() {
         />
       )}
 
-      {/* User Profile Modal */}
-      {isProfileModalOpen && (
-        <ProfileModal
-          isOpen={isProfileModalOpen}
-          onClose={() => setIsProfileModalOpen(false)}
-          mode="edit_self"
-        />
-      )}
     </div>
   );
 }

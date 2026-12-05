@@ -76,6 +76,7 @@ export interface Profile {
   mobility_type: MobilityType;
   beneficiary_type?: BeneficiaryType;
   address?: string;
+  pickup_address?: string;
   avatar_url?: string;
   emergency_contact?: string;
   emergency_phone?: string;
