@@ -181,6 +181,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let isSubscribed = true;
     let pollTimer: ReturnType<typeof setInterval> | null = null;
     let polling = false;
+    let refreshQueued = false;
+    let events: EventSource | null = null;
+
+    function onRemoteChange() {
+      if (polling) refreshQueued = true;
+      else void refreshData();
+    }
 
     async function refreshData() {
       if (polling || !isSubscribed || document.visibilityState === 'hidden') return;
@@ -201,6 +208,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         console.warn('Data refresh failed:', error);
       } finally {
         polling = false;
+        if (refreshQueued) {
+          refreshQueued = false;
+          void refreshData();
+        }
       }
     }
 
@@ -296,8 +307,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           console.warn('Error connecting to live Supabase, using local fallback:', err);
         }
 
-        // Custom sessions use the authenticated API rather than Supabase Realtime.
+        // Live events are only invalidation signals; data still comes from the role-scoped API.
         if (isSubscribed) {
+          events = new EventSource('/api/data/events');
+          events.onmessage = onRemoteChange;
           pollTimer = setInterval(refreshData, 5000);
           document.addEventListener('visibilitychange', refreshData);
           window.addEventListener('focus', refreshData);
@@ -351,6 +364,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     return () => {
       isSubscribed = false;
+      events?.close();
       if (pollTimer) clearInterval(pollTimer);
       document.removeEventListener('visibilitychange', refreshData);
       window.removeEventListener('focus', refreshData);
