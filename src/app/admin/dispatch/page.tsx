@@ -768,8 +768,8 @@ export default function AdminDispatchPage() {
             </button>
           </div>
           <WeeklyTimetable>
-            {(date, legacyDate, onProgress) => (
-              <TransitBookingForm key={date} date={date} legacyDate={legacyDate} onProgress={onProgress} forCustomer
+            {(date, _legacyDate, onProgress) => (
+              <TransitBookingForm key={date} date={date} onProgress={onProgress} forCustomer
                 onSuccess={() => { setBookingOpen(false); setRideBooked(true); }} />
             )}
           </WeeklyTimetable>

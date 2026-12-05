@@ -4,35 +4,20 @@ import { useEffect, useState } from 'react';
 import { Accessibility, Armchair, Locate } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 import { useLanguage } from '@/context/LanguageContext';
-import { AssignedSpace } from '@/types';
+import { SEAT_TYPES, TRANSIT_SEATS, splitTransitSeats, transitSlotKey, type SeatType } from '@/lib/transitCapacity';
 import { TIME_SLOTS_TABLE, parseSlotStartMinutes } from './WeeklyTimetable';
 import { CURATED_MALAYSIAN_DESTINATIONS, type GeocodeItem } from '@/lib/transitDestinations';
 
 import { BookingStepLabel, type BookingStep } from './BookingProgress';
 import { AddressSuggestions } from './AddressSuggestions';
 
-type SeatType = 'passenger' | 'wheelchair';
-
-const MAX_SEATS = 2;
 const EMPTY_SEATS = { passenger: 0, wheelchair: 0 };
-const SEAT_TYPES: SeatType[] = ['passenger', 'wheelchair'];
-const SEATS: Record<SeatType, AssignedSpace[]> = {
-  passenger: [
-    'Row 1: Front Passenger Seat',
-    'Row 2: Passenger Seat 1',
-    'Row 2: Passenger Seat 2',
-    'Row 2: Passenger Seat 3',
-    'Row 2: Passenger Seat 4',
-  ],
-  wheelchair: ['Row 3: Wheelchair Bay 1', 'Row 3: Wheelchair Bay 2'],
-};
 
 const choiceClass = 'min-h-12 rounded-xl border border-neutral-200 px-4 py-2 text-sm font-bold aria-pressed:border-orange-600 aria-pressed:bg-orange-50 disabled:opacity-40';
 const inputClass = 'w-full rounded-xl border border-neutral-300 bg-white px-3 py-2';
 
-export function TransitBookingForm({ date, legacyDate, onProgress, onSuccess, forCustomer = false }: {
+export function TransitBookingForm({ date, onProgress, onSuccess, forCustomer = false }: {
   date: string;
-  legacyDate: string;
   onProgress: (completed: BookingStep) => void;
   onSuccess: (id: string) => void;
   forCustomer?: boolean;
@@ -109,19 +94,19 @@ export function TransitBookingForm({ date, legacyDate, onProgress, onSuccess, fo
     return slot.split(' - ')[0].toUpperCase();
   }
 
-  const occupiedByTime = new Map<number, Set<string>>();
+  const occupiedByTime = new Map<string, Set<string>>();
   for (const booking of bookings) {
-    const bookingDate = booking.date?.toLowerCase() || '';
-    if (booking.status === 'declined' || (!bookingDate.startsWith(date) && !bookingDate.includes(legacyDate.toLowerCase()))) continue;
-    const minutes = parseSlotStartMinutes(booking.appointment_time);
-    const occupied = occupiedByTime.get(minutes) ?? new Set<string>();
-    booking.assigned_space.split(' + ').forEach(space => occupied.add(space.trim()));
-    occupiedByTime.set(minutes, occupied);
+    if (booking.status === 'declined') continue;
+    const key = transitSlotKey(booking.date, booking.appointment_time);
+    if (!key.startsWith(`${date}:`)) continue;
+    const occupied = occupiedByTime.get(key) ?? new Set<string>();
+    splitTransitSeats(booking.assigned_space).forEach(space => occupied.add(space));
+    occupiedByTime.set(key, occupied);
   }
 
   function freeSpaces(slot: string, type: SeatType) {
-    const occupied = occupiedByTime.get(parseSlotStartMinutes(slot));
-    return SEATS[type].filter(space => !occupied?.has(space));
+    const occupied = occupiedByTime.get(transitSlotKey(date, slot));
+    return TRANSIT_SEATS[type].filter(space => !occupied?.has(space));
   }
 
   const now = new Date();
@@ -157,13 +142,13 @@ export function TransitBookingForm({ date, legacyDate, onProgress, onSuccess, fo
   }
 
   const totalSeats = seatCounts.passenger + seatCounts.wheelchair;
-  const seatsReady = totalSeats > 0 && totalSeats <= MAX_SEATS
+  const seatsReady = totalSeats > 0
     && SEAT_TYPES.every(type => seatCounts[type] <= seatCapacity(type));
 
   function changeSeatCount(type: SeatType, change: -1 | 1) {
     setSeatCounts(counts => {
       const next = counts[type] + change;
-      if (next < 0 || next > seatCapacity(type) || counts.passenger + counts.wheelchair + change > MAX_SEATS) return counts;
+      if (next < 0 || (change > 0 && next > seatCapacity(type))) return counts;
       return { ...counts, [type]: next };
     });
     setError('');
@@ -330,7 +315,7 @@ export function TransitBookingForm({ date, legacyDate, onProgress, onSuccess, fo
         )}
         {timesReady && (
           <fieldset>
-            <legend id="booking-step-5" tabIndex={-1} className="scroll-mt-24 font-bold"><BookingStepLabel step={5}>{t('bookingFlow.seat', 'Choose up to 2 seats')}</BookingStepLabel></legend>
+            <legend id="booking-step-5" tabIndex={-1} className="scroll-mt-24 font-bold"><BookingStepLabel step={5}>{t('bookingFlow.seat', 'Choose seats')}</BookingStepLabel></legend>
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
               {SEAT_TYPES.map(type => {
                 const label = type === 'wheelchair' ? t('bookingFlow.wheelchair', 'Wheelchair bay') : t('bookingFlow.passenger', 'Passenger seat');
@@ -345,7 +330,7 @@ export function TransitBookingForm({ date, legacyDate, onProgress, onSuccess, fo
                         aria-label={t('bookingFlow.removeSeat', 'Remove one: {type}').replace('{type}', label)}
                         onClick={() => changeSeatCount(type, -1)}>−</button>
                       <output className="font-bold">{seatCounts[type]}</output>
-                      <button type="button" className={choiceClass} disabled={totalSeats >= MAX_SEATS || seatCounts[type] >= seatCapacity(type)}
+                      <button type="button" className={choiceClass} disabled={seatCounts[type] >= seatCapacity(type)}
                         aria-label={t('bookingFlow.addSeat', 'Add one: {type}').replace('{type}', label)}
                         onClick={() => changeSeatCount(type, 1)}>+</button>
                     </div>

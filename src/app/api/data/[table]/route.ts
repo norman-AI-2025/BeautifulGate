@@ -1,6 +1,7 @@
 import { after, NextRequest, NextResponse } from 'next/server';
 import { DASHBOARD_CHANGE_TOPIC, getServerSupabase } from '@/lib/serverSupabase';
 import { verifySessionToken, type SessionUser } from '@/lib/serverAuth';
+import { ALL_TRANSIT_SEATS, splitTransitSeats, transitSlotKey } from '@/lib/transitCapacity';
 
 const TABLES = new Set([
   'profiles', 'transit_bookings', 'card_products', 'card_work_logs',
@@ -236,6 +237,38 @@ export async function POST(request: NextRequest, ctx: Context) {
     rows.forEach(row => { row.status = 'pending'; row.approved_by = null; });
   } else if (user.role !== 'admin') {
     return fail(403, 'Not permitted.');
+  }
+  if (table === 'transit_bookings') {
+    const requested = new Map<string, Set<string>>();
+    for (const row of rows) {
+      const key = transitSlotKey(String(row.date || ''), String(row.appointment_time || ''));
+      const seats = splitTransitSeats(String(row.assigned_space || ''));
+      if (!key || seats.some(seat => !ALL_TRANSIT_SEATS.has(seat))) {
+        return fail(400, 'Choose a valid time and seat.');
+      }
+      const occupied = requested.get(key) ?? new Set<string>();
+      for (const seat of seats) {
+        if (occupied.has(seat)) return fail(409, 'A seat was selected more than once for this time.');
+        occupied.add(seat);
+      }
+      requested.set(key, occupied);
+    }
+    const years = [...new Set([...requested.keys()].map(key => key.slice(0, 4)))];
+    for (const year of years) {
+      const pageSize = 500;
+      for (let offset = 0; ; offset += pageSize) {
+        const { data, error } = await client.from(table).select('date,appointment_time,assigned_space')
+          .ilike('date', `%${year}%`).neq('status', 'declined').order('id').range(offset, offset + pageSize - 1);
+        if (error) return fail(502, 'Could not verify seat availability.');
+        for (const booking of data) {
+          const seats = requested.get(transitSlotKey(booking.date, booking.appointment_time));
+          if (seats && splitTransitSeats(booking.assigned_space).some(seat => seats.has(seat))) {
+            return fail(409, 'A seat was just booked for this time. Choose another available seat or slot.');
+          }
+        }
+        if (data.length < pageSize) break;
+      }
+    }
   }
   return forward(request, table, rows.length === 1 ? rows[0] : rows,
     undefined, table === 'transit_bookings' || table === 'driver_leaves' || table === 'card_work_logs');

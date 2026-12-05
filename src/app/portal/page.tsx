@@ -449,8 +449,8 @@ export default function MobileArtisanPortalPage() {
             {transitTab === 'book' && (
               <div className="space-y-4">
                 <WeeklyTimetable>
-                  {(date, legacyDate, onProgress) => (
-                    <TransitBookingForm key={date} date={date} legacyDate={legacyDate} onProgress={onProgress} onSuccess={handleBookingSuccess} />
+                  {(date, _legacyDate, onProgress) => (
+                    <TransitBookingForm key={date} date={date} onProgress={onProgress} onSuccess={handleBookingSuccess} />
                   )}
                 </WeeklyTimetable>
               </div>
