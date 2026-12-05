@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { TransitBooking, TransitStatus, TransitService } from '@/types';
 import { groupBookingsIntoServices } from '@/lib/transitService';
+import { getTransitStageIndex, TRANSIT_STAGES } from '@/lib/transitStages';
 import { WeeklyTimetable } from '@/components/WeeklyTimetable';
 import { TransitBookingForm } from '@/components/TransitBookingForm';
 
@@ -87,18 +88,7 @@ export default function AdminDispatchPage() {
     return allServices;
   }, [allServices, dispatchFilter]);
 
-  const getStagePercentage = (status: TransitStatus): number => {
-    switch (status) {
-      case 'pending': return 10;
-      case 'approved': return 25;
-      case 'en_route_pickup': return 40;
-      case 'picked_up': return 60;
-      case 'en_route_hospital': return 80;
-      case 'dropped_off':
-      case 'en_route_next': return 100;
-      default: return 0;
-    }
-  };
+  const activeStageIndex = currentActiveDispatch ? getTransitStageIndex(currentActiveDispatch.status) : -1;
 
   const handleUpdateActiveDispatchStatus = (bookingId: string, newStatus: TransitStatus) => {
     updateBookingStatus(bookingId, newStatus);
@@ -265,31 +255,26 @@ export default function AdminDispatchPage() {
             <div className="flex items-center justify-between text-xs font-bold text-neutral-400">
               <span>{t('admin.transitProgress', 'Mission Route Progress')}</span>
               <span className="font-mono text-slate-300 tabular-nums">
-                {getStagePercentage(currentActiveDispatch.status)}%
+                {TRANSIT_STAGES[activeStageIndex]?.progress ?? 0}%
               </span>
             </div>
 
-            <ol className="grid grid-cols-4">
-              {([
-                { status: 'approved', label: t('portal.stage1', 'Approved'), number: 1, threshold: 25 },
-                { status: 'en_route_pickup', label: t('portal.stage2', 'To Pickup'), number: 2, threshold: 40 },
-                { status: 'en_route_hospital', label: t('portal.stage3', 'To Hospital'), number: 3, threshold: 80 },
-                { status: 'dropped_off', label: t('portal.stage4', 'Arrived'), number: 4, threshold: 100 },
-              ] as const).map((step) => {
-                const progress = getStagePercentage(currentActiveDispatch.status);
-                const done = progress >= step.threshold;
-                const current = currentActiveDispatch.status === step.status;
+            <ol className="grid grid-cols-5">
+              {TRANSIT_STAGES.map((step, index) => {
+                const current = index === activeStageIndex;
+                const final = step.status === 'dropped_off';
+                const done = index < activeStageIndex || (current && final);
                 return (
                   <li key={step.status} className="relative min-w-0">
-                    {step.number < 4 && <ProgressConnector done={done} />}
+                    {!final && <ProgressConnector done={done} />}
                     <button
                       type="button"
                       aria-current={current ? 'step' : undefined}
                       onClick={() => handleUpdateActiveDispatchStatus(currentActiveDispatch.id, step.status)}
                       className="relative z-10 mx-auto flex w-full flex-col items-center gap-2 rounded-lg px-1 text-center text-xs text-neutral-300 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-white"
                     >
-                      <ProgressMarker step={step.number} done={done} current={current} final={step.number === 4 && done} />
-                      <span>{step.label}</span>
+                      <ProgressMarker step={step.step} done={done} current={current} final={final && done} />
+                      <span>{t(step.key, step.label)}</span>
                     </button>
                   </li>
                 );

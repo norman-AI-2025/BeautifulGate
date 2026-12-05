@@ -352,13 +352,12 @@ export default function DriverPage() {
 
   // Determine current active job or first upcoming non-completed job
   const currentJob = useMemo(() => {
-    if (allDriverJobs.length === 0) return null;
-    const active = allDriverJobs.find(j => j.isActive && !j.isCompleted);
+    const active = displayedJobs.find(j => j.isActive && !j.isCompleted);
     if (active) return active;
-    const upcoming = allDriverJobs.find(j => !j.isCompleted);
+    const upcoming = displayedJobs.find(j => !j.isCompleted);
     if (upcoming) return upcoming;
     return null; // All jobs completed, no active current job
-  }, [allDriverJobs]);
+  }, [displayedJobs]);
 
   // Centered job in viewport
   const [centeredJobId, setCenteredJobId] = useState<string | null>(null);
@@ -646,7 +645,7 @@ export default function DriverPage() {
                           const daysFromMonday = (Date.parse(ymd) - Date.parse(currentMonday)) / 86_400_000;
                           setWeekOffset(Math.floor(daysFromMonday / 7));
                           setSelectedYmd(ymd);
-                          setViewMode('week');
+                          setViewMode('selected_day');
                           setCalendarMonth(null);
                         }}
                       >
@@ -680,6 +679,7 @@ export default function DriverPage() {
                   type="button"
                   onClick={() => {
                     setSelectedYmd(d.ymd);
+                    setViewMode('selected_day');
                     // Smoothly scroll to the first job matching this date
                     const targetJob = allDriverJobs.find(j => j.ymd === d.ymd);
                     if (targetJob) {
