@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { useApp } from '@/context/AppContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { LogOut, User } from 'lucide-react';
@@ -14,8 +14,7 @@ import { formatICNumber } from '@/lib/formatters';
 
 export const Header: React.FC = () => {
   const pathname = usePathname();
-  const router = useRouter();
-  const { currentUser, logout } = useApp();
+  const { currentUser } = useApp();
   const { t } = useLanguage();
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
 
@@ -23,11 +22,6 @@ export const Header: React.FC = () => {
   if (pathname?.startsWith('/admin')) {
     return null;
   }
-
-  const handleLogout = () => {
-    logout();
-    router.push('/login');
-  };
 
   return (
     <header className="sticky top-0 z-40 w-full border-b border-neutral-200 bg-white/90 backdrop-blur-md">

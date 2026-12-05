@@ -82,7 +82,8 @@ interface AppContextType {
     welfare_number?: string;
     password?: string;
   }) => Promise<Profile> | Profile;
-  logout: () => void;
+  logout: () => Promise<void>;
+  isSigningOut: boolean;
   // Booking actions
   createBooking: (data: BookingInput, returnData?: BookingInput) => Promise<TransitBooking>;
   updateBookingStatus: (bookingId: string, newStatus: TransitStatus) => void;
@@ -157,6 +158,7 @@ const DEFAULT_VEHICLE: VehicleSpec = {
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [isLoaded, setIsLoaded] = useState(false);
   const [isSupabaseLive, setIsSupabaseLive] = useState(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
   const [currentUser, setCurrentUser] = useState<Profile | null>(null);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [bookings, setBookings] = useState<TransitBooking[]>([]);
@@ -387,9 +389,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         localStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(user));
       } else {
         localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
-        if (typeof window !== 'undefined') {
-          fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
-        }
       }
     } catch (e) {
       console.warn(e);
@@ -827,15 +826,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [vehicles]);
 
   const logout = useCallback(async () => {
+    if (isSigningOut) return;
+    setIsSigningOut(true);
     try {
-      if (typeof window !== 'undefined') {
-        await fetch('/api/auth/logout', { method: 'POST' });
-      }
-    } catch (e) {
-      console.warn('API logout error:', e);
+      const response = await fetch('/api/auth/logout', {
+        method: 'POST',
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!response.ok) throw new Error('Logout failed: HTTP ' + response.status);
+
+      saveCurrentUser(null);
+      // Bypass any login redirect cached while the session was active.
+      window.location.replace('/login');
+    } catch (error) {
+      console.warn('API logout error:', error);
+      setIsSigningOut(false);
+      window.alert('Could not sign out. Please try again.');
     }
-    saveCurrentUser(null);
-  }, [saveCurrentUser]);
+  }, [isSigningOut, saveCurrentUser]);
 
   // Create Transit Booking
   const createBooking = useCallback(async (data: BookingInput, returnData?: BookingInput): Promise<TransitBooking> => {
@@ -1394,6 +1402,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     login,
     signup,
     logout,
+    isSigningOut,
     createBooking,
     updateBookingStatus,
     approveBooking,
@@ -1435,6 +1444,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     login,
     signup,
     logout,
+    isSigningOut,
     createBooking,
     updateBookingStatus,
     approveBooking,

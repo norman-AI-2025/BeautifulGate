@@ -36,7 +36,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     currentUser,
     bookings,
     driverLeaves,
-    logout
+    logout,
+    isSigningOut,
   } = useApp();
   const { t, language, setLanguage } = useLanguage();
 
@@ -301,10 +302,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    logout();
-                    router.push('/login');
-                  }}
+                  onClick={logout}
+                  disabled={isSigningOut}
                   className="text-rose-600 hover:text-rose-700 font-bold flex items-center gap-1 transition-colors"
                 >
                   <LogOut className="h-3 w-3" />
@@ -328,10 +327,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  logout();
-                  router.push('/login');
-                }}
+                onClick={logout}
+                disabled={isSigningOut}
                 className="text-neutral-400 hover:text-rose-600 transition-colors"
                 title={t('auth.signOut', 'Sign Out')}
               >

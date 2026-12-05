@@ -23,7 +23,6 @@ import {
   LogOut,
   Star 
 } from 'lucide-react';
-import { useRouter } from 'next/navigation';
 import { Profile, MobilityType, UserRole, BeneficiaryType } from '@/types';
 import { formatPhoneNumber, formatICNumber } from '@/lib/formatters';
 import { useApp } from '@/context/AppContext';
@@ -52,8 +51,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   profile: explicitProfile,
   mode = 'edit_self',
 }) => {
-  const router = useRouter();
-  const { currentUser, profiles, updateProfile, deleteProfile, logout, getDriverRating } = useApp();
+  const { currentUser, profiles, updateProfile, deleteProfile, logout, isSigningOut, getDriverRating } = useApp();
   const { t } = useLanguage();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -757,11 +755,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             {mode === 'edit_self' ? (
               <button
                 type="button"
-                onClick={() => {
-                  onClose();
-                  logout();
-                  router.push('/login');
-                }}
+                onClick={logout}
+                disabled={isSigningOut}
                 className="px-3.5 py-2.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-600 text-xs font-bold transition-all flex items-center gap-1.5 tap-target"
               >
                 <LogOut className="h-3.5 w-3.5" />
