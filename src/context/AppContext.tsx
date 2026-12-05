@@ -61,6 +61,8 @@ type BookingInput = {
   linked_booking_id?: string;
 };
 
+type AdminBookingPassenger = { customerId: string } | { name: string };
+
 interface AppContextType {
   currentUser: Profile | null;
   profiles: Profile[];
@@ -85,7 +87,7 @@ interface AppContextType {
   logout: () => Promise<void>;
   isSigningOut: boolean;
   // Booking actions
-  createBooking: (data: BookingInput, returnData?: BookingInput) => Promise<TransitBooking>;
+  createBooking: (data: BookingInput, returnData?: BookingInput, passenger?: AdminBookingPassenger) => Promise<TransitBooking>;
   updateBookingStatus: (bookingId: string, newStatus: TransitStatus) => Promise<boolean>;
   approveBooking: (bookingId: string) => void;
   declineBooking: (bookingId: string) => void;
@@ -947,7 +949,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [isSigningOut, saveCurrentUser]);
 
   // Create Transit Booking
-  const createBooking = useCallback(async (data: BookingInput, returnData?: BookingInput): Promise<TransitBooking> => {
+  const createBooking = useCallback(async (data: BookingInput, returnData?: BookingInput, passenger?: AdminBookingPassenger): Promise<TransitBooking> => {
+    if (passenger && currentUser?.role !== 'admin') throw new Error('Only administrators can book for another passenger.');
+    const customer = passenger && 'customerId' in passenger
+      ? profiles.find(profile => profile.role === 'customer' && profile.id === passenger.customerId)
+      : null;
+    const manualName = passenger && 'name' in passenger ? passenger.name.trim() : '';
+    if (passenger && !customer && !manualName) throw new Error('Select a customer or enter a passenger name.');
     for (const leg of returnData ? [data, returnData] : [data]) {
       if (leg.date && (isDateBlockedByMaintenance(leg.date) || isDateBlockedByLeave(leg.date))) {
         throw new Error('Transit bookings are unavailable on this date.');
@@ -958,10 +966,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const buildBooking = (data: BookingInput): TransitBooking => ({
       id: `bk-${crypto.randomUUID()}`,
-      passenger_id: currentUser?.id || 'guest',
-      passenger_name: data.passenger_name || currentUser?.full_name || 'Passenger',
-      oku_id: formatICNumber(data.oku_id || currentUser?.ic_or_oku_number || ''),
-      phone: formatPhoneNumber(data.phone || currentUser?.phone || ''),
+      passenger_id: passenger ? customer?.id || 'guest' : currentUser?.id || 'guest',
+      passenger_name: passenger ? customer?.full_name || manualName : data.passenger_name || currentUser?.full_name || 'Passenger',
+      oku_id: formatICNumber(passenger ? customer?.ic_or_oku_number || '' : data.oku_id || currentUser?.ic_or_oku_number || ''),
+      phone: formatPhoneNumber(passenger ? customer?.phone || '' : data.phone || currentUser?.phone || ''),
       pickup_address: data.pickup_address,
       hospital_name: data.hospital_name,
       clinic_department: data.clinic_department || 'General Outpatient / Clinic',

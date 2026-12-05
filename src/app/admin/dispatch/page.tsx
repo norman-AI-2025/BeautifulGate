@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useApp } from '@/context/AppContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
@@ -15,12 +15,14 @@ import {
   HeartHandshake, 
   ChevronUp, 
   ChevronDown,
-  LayoutGrid,
+  CalendarPlus,
+  X,
   Star
 } from 'lucide-react';
 import { TransitBooking, TransitStatus, TransitService } from '@/types';
 import { groupBookingsIntoServices } from '@/lib/transitService';
-import { VanFloorPlanModal } from '@/components/VanFloorPlanModal';
+import { WeeklyTimetable } from '@/components/WeeklyTimetable';
+import { TransitBookingForm } from '@/components/TransitBookingForm';
 
 export default function AdminDispatchPage() {
   const { 
@@ -36,7 +38,16 @@ export default function AdminDispatchPage() {
   const [dispatchFilter, setDispatchFilter] = useState<'all' | 'pending' | 'active' | 'completed'>('all');
   const [expandedBookingId, setExpandedBookingId] = useState<string | null>(null);
   const [selectedActiveDispatchId, setSelectedActiveDispatchId] = useState<string | null>(null);
-  const [selectedVanPlanSlot, setSelectedVanPlanSlot] = useState<{ slot: string; day: string } | null>(null);
+  const [bookingOpen, setBookingOpen] = useState(false);
+  const [rideBooked, setRideBooked] = useState(false);
+  const bookingDialog = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    if (!bookingOpen) return;
+    const dialog = bookingDialog.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, [bookingOpen]);
 
   // Group all bookings into bidirectional services
   const allServices = useMemo(() => {
@@ -122,18 +133,20 @@ export default function AdminDispatchPage() {
       {/* Page Header */}
       <AdminPageHeader icon={Navigation} title={t('admin.tabDispatch', 'Transit Dispatch Board')} description={t('admin.dispatchDesc', 'Monitor active hospital transit runs, manage passenger rosters, and approve ride requests.')}>
 
-        {/* Quick View Seat Plan Trigger */}
-        {bookings.length > 0 && (
           <button
             type="button"
-            onClick={() => setSelectedVanPlanSlot({ slot: bookings[0].appointment_time || '08:00 AM', day: bookings[0].date || 'Today' })}
+            onClick={() => { setRideBooked(false); setBookingOpen(true); }}
             className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-700 text-xs font-bold shadow-xs tap-target transition-all self-start sm:self-auto cursor-pointer"
           >
-            <LayoutGrid className="h-4 w-4 text-slate-700" />
-            <span>{t('admin.viewVanSeatLayout', 'View Van Seating Layout')}</span>
+            <CalendarPlus className="h-4 w-4 text-slate-700" aria-hidden="true" />
+            <span>{t('portal.bookService', 'Book a Service')}</span>
           </button>
-        )}
       </AdminPageHeader>
+      {rideBooked && (
+        <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900">
+          {t('portalStatus.bookingSubmittedSuccess', 'Booking Submitted Successfully!')}
+        </p>
+      )}
 
       {/* ================================================================ */}
       {/* ACTIVE DISPATCH LIVE HERO CARD                                   */}
@@ -743,16 +756,24 @@ export default function AdminDispatchPage() {
         )}
       </div>
 
-      {/* Van Floor Plan Modal */}
-      {selectedVanPlanSlot && (
-        <VanFloorPlanModal
-          isOpen={!!selectedVanPlanSlot}
-          selectedTimeSlot={selectedVanPlanSlot.slot}
-          selectedDay={selectedVanPlanSlot.day}
-          existingBookingsForSlot={bookings.filter(b => b.appointment_time.toLowerCase().includes(selectedVanPlanSlot.slot.toLowerCase()))}
-          onClose={() => setSelectedVanPlanSlot(null)}
-          onBookingSuccess={() => setSelectedVanPlanSlot(null)}
-        />
+      {bookingOpen && (
+        <dialog ref={bookingDialog} aria-labelledby="admin-booking-title"
+          onCancel={event => { event.preventDefault(); setBookingOpen(false); }}
+          className="fixed inset-0 m-auto max-h-[92dvh] w-[calc(100%-1.5rem)] max-w-2xl overflow-y-auto rounded-2xl border border-neutral-200 bg-white shadow-xl backdrop:bg-black/55">
+          <div className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-neutral-200 bg-white px-4 py-2">
+            <h2 id="admin-booking-title" className="text-lg font-bold text-neutral-950">{t('portal.bookService', 'Book a Service')}</h2>
+            <button type="button" className="grid size-11 place-items-center rounded-xl hover:bg-neutral-100"
+              aria-label={t('common.close', 'Close')} onClick={() => setBookingOpen(false)}>
+              <X className="size-5" aria-hidden="true" />
+            </button>
+          </div>
+          <WeeklyTimetable>
+            {(date, legacyDate, onProgress) => (
+              <TransitBookingForm key={date} date={date} legacyDate={legacyDate} onProgress={onProgress} forCustomer
+                onSuccess={() => { setBookingOpen(false); setRideBooked(true); }} />
+            )}
+          </WeeklyTimetable>
+        </dialog>
       )}
     </div>
   );

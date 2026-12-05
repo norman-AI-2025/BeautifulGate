@@ -30,16 +30,19 @@ const SEATS: Record<SeatType, AssignedSpace[]> = {
 const choiceClass = 'min-h-12 rounded-xl border border-neutral-200 px-4 py-2 text-sm font-bold aria-pressed:border-orange-600 aria-pressed:bg-orange-50 disabled:opacity-40';
 const inputClass = 'w-full rounded-xl border border-neutral-300 bg-white px-3 py-2';
 
-export function TransitBookingForm({ date, legacyDate, onProgress, onSuccess }: {
+export function TransitBookingForm({ date, legacyDate, onProgress, onSuccess, forCustomer = false }: {
   date: string;
   legacyDate: string;
   onProgress: (completed: BookingStep) => void;
   onSuccess: (id: string) => void;
+  forCustomer?: boolean;
 }) {
-  const { currentUser, bookings, createBooking } = useApp();
+  const { currentUser, bookings, createBooking, profiles } = useApp();
   const { t } = useLanguage();
   const [trip, setTrip] = useState<'single' | 'round' | null>(null);
-  const [pickupAddress, setPickupAddress] = useState(currentUser?.pickup_address || currentUser?.address || '');
+  const [pickupAddress, setPickupAddress] = useState(forCustomer ? '' : currentUser?.pickup_address || currentUser?.address || '');
+  const [passengerName, setPassengerName] = useState('');
+  const [selectedCustomerId, setSelectedCustomerId] = useState('');
   const [destQuery, setDestQuery] = useState('');
   const [searchResult, setSearchResult] = useState<{ query: string; items: GeocodeItem[] }>();
   const [isLoadingGeo, setIsLoadingGeo] = useState(false);
@@ -51,6 +54,16 @@ export function TransitBookingForm({ date, legacyDate, onProgress, onSuccess }: 
   const [seatCounts, setSeatCounts] = useState(EMPTY_SEATS);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  const nameQuery = passengerName.trim();
+  const customer = forCustomer && selectedCustomerId
+    ? profiles.find(profile => profile.role === 'customer' && profile.id === selectedCustomerId)
+    : undefined;
+  const customerMatches = forCustomer && !selectedCustomerId && nameQuery
+    ? profiles.filter(profile => profile.role === 'customer' &&
+      profile.full_name.toLowerCase().includes(nameQuery.toLowerCase())).slice(0, 6)
+    : [];
+  const passengerReady = !forCustomer || Boolean(nameQuery && (!selectedCustomerId || customer));
 
   const query = destQuery.trim();
   const destSuggestions = searchResult?.query === query && searchResult.items.length
@@ -162,7 +175,7 @@ export function TransitBookingForm({ date, legacyDate, onProgress, onSuccess }: 
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (submitting || !timesReady || !currentUser) return;
+    if (submitting || !timesReady || !currentUser || !passengerReady) return;
     if (!seatsReady || !isOpen(outbound) || (trip === 'round' && !isOpen(returnSlot))) {
       setError(t('bookingFlow.unavailable', 'That seat type or time is no longer available. Please choose another.'));
       return;
@@ -172,7 +185,7 @@ export function TransitBookingForm({ date, legacyDate, onProgress, onSuccess }: 
     setError('');
     const destination = selectedDestinationItem?.name || destQuery.trim();
     const pickup = pickupAddress.trim();
-    const mobility = currentUser.mobility_type;
+    const mobility = forCustomer ? customer?.mobility_type || 'None' : currentUser.mobility_type;
     const mobilityType = seatCounts.wheelchair > 0
       ? (mobility === 'Motorized Wheelchair' ? mobility : 'Manual Wheelchair')
       : (mobility === 'Manual Wheelchair' || mobility === 'Motorized Wheelchair' ? 'None' : mobility);
@@ -195,7 +208,7 @@ export function TransitBookingForm({ date, legacyDate, onProgress, onSuccess }: 
         hospital_name: pickup,
         clinic_department: 'Return: Destination → Home',
         mobility_type: mobilityType,
-      } : undefined);
+      } : undefined, forCustomer ? (customer ? { customerId: customer.id } : { name: nameQuery }) : undefined);
       onSuccess(booking.id);
     } catch {
       setError(t('bookingFlow.failed', 'Could not submit the booking. Please try again.'));
@@ -217,6 +230,43 @@ export function TransitBookingForm({ date, legacyDate, onProgress, onSuccess }: 
   return (
     <form onSubmit={submit}>
       <fieldset disabled={submitting} className="space-y-5">
+        {forCustomer && (
+          <div className="space-y-2">
+            <label htmlFor="booking-passenger" className="block font-bold">{t('bookingFlow.customerName', 'Customer name')}</label>
+            <input id="booking-passenger" required autoComplete="off" className={inputClass} value={passengerName}
+              onChange={event => {
+                setPassengerName(event.target.value);
+                if (selectedCustomerId) {
+                  setSelectedCustomerId('');
+                  setPickupAddress('');
+                  setConfirmed(false);
+                  clearTimes();
+                }
+              }} />
+            {customerMatches.length > 0 && (
+              <ul className="max-h-44 divide-y divide-neutral-100 overflow-y-auto rounded-xl border border-neutral-200">
+                {customerMatches.map(profile => (
+                  <li key={profile.id}>
+                    <button type="button" className="w-full px-3 py-2 text-left text-sm hover:bg-orange-50"
+                      onClick={() => {
+                        setPassengerName(profile.full_name);
+                        setSelectedCustomerId(profile.id);
+                        setPickupAddress(profile.pickup_address || profile.address || '');
+                        setConfirmed(false);
+                        clearTimes();
+                      }}>
+                      <span className="block font-semibold">{profile.full_name}</span>
+                      <span className="block break-all text-neutral-600">{profile.email || profile.phone}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="text-sm text-neutral-600">{customer
+              ? t('bookingFlow.customerLinked', 'This ride is linked to the selected customer.')
+              : t('bookingFlow.customerHint', 'Select an account to link the ride, or enter a name for a guest ride.')}</p>
+          </div>
+        )}
         <fieldset>
           <legend id="booking-step-2" tabIndex={-1} className="scroll-mt-24 font-bold"><BookingStepLabel step={2}>{t('bookingFlow.tripType', 'Choose your trip type')}</BookingStepLabel></legend>
           <div className="mt-2 grid grid-cols-2 gap-2">
@@ -308,7 +358,7 @@ export function TransitBookingForm({ date, legacyDate, onProgress, onSuccess }: 
                 {t('bookingFlow.unavailable', 'That seat type or time is no longer available. Please choose another.')}
               </p>
             )}
-            <button type="submit" disabled={!seatsReady}
+            <button type="submit" disabled={!seatsReady || !passengerReady}
               className="mt-4 min-h-12 w-full rounded-xl bg-[#C94B08] px-4 font-bold text-white disabled:opacity-50">
               {submitting ? t('bookingFlow.submitting', 'Submitting…') : t('bookingFlow.submit', 'Submit booking')}
             </button>
