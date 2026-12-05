@@ -573,7 +573,18 @@ export default function DriverPage() {
               <button
                 type="button"
                 aria-expanded={calendarMonth !== null}
-                onClick={() => setCalendarMonth(calendarMonth ? null : new Date(`${selectedYmd || generateWeekDays()[0].ymd}T00:00:00`))}
+                onClick={() => {
+                  if (calendarMonth) {
+                    setCalendarMonth(null);
+                    return;
+                  }
+                  const today = generateWeekDays().find(day => day.isToday);
+                  if (!today) return;
+                  setWeekOffset(0);
+                  setSelectedYmd(today.ymd);
+                  setViewMode('selected_day');
+                  setCalendarMonth(new Date(`${today.ymd}T00:00:00`));
+                }}
                 className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-orange-200 bg-orange-50 px-3 text-sm font-semibold text-orange-900 transition-colors hover:bg-orange-100"
               >
                 {t('driver.selectDate', 'Select date')}
