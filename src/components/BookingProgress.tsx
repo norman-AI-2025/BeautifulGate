@@ -68,10 +68,7 @@ export function BookingProgress({ completed }: { completed: 0 | BookingStep }) {
   }
 
   return (
-    <section
-      aria-label={t('bookingFlow.progress', 'Booking progress')}
-      className="sticky top-[60px] z-30 border-b border-neutral-200 bg-white/95 px-2 py-4 shadow-sm backdrop-blur-md sm:top-[68px] sm:px-5"
-    >
+    <section aria-label={t('bookingFlow.progress', 'Booking progress')} className="border-b border-neutral-200 bg-white px-2 py-4 sm:px-5">
       <p className="sr-only" role="status">
         {t('bookingFlow.completedSteps', '{done} of {total} steps completed')
           .replace('{done}', String(completed))
