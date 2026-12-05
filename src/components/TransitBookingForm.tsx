@@ -9,6 +9,7 @@ import { TIME_SLOTS_TABLE, parseSlotStartMinutes } from './WeeklyTimetable';
 import { CURATED_MALAYSIAN_DESTINATIONS, type GeocodeItem } from '@/lib/transitDestinations';
 
 import { BookingStepLabel, type BookingStep } from './BookingProgress';
+import { AddressSuggestions } from './AddressSuggestions';
 
 type SeatType = 'passenger' | 'wheelchair';
 
@@ -231,7 +232,8 @@ export function TransitBookingForm({ date, legacyDate, onProgress, onSuccess }: 
           <div className="space-y-3 border-t border-neutral-200 pt-4">
             <label id="booking-step-3" tabIndex={-1} htmlFor="booking-pickup" className="block scroll-mt-24 font-bold"><BookingStepLabel step={3}>{t('bookingFlow.pickup', 'Confirm your pickup address')}</BookingStepLabel></label>
             <div className="flex gap-2">
-              <input id="booking-pickup" value={pickupAddress} className={inputClass} onChange={event => { setPickupAddress(event.target.value); setConfirmed(false); clearTimes(); }} />
+              <AddressSuggestions id="booking-pickup" value={pickupAddress} className={inputClass}
+                onChange={address => { setPickupAddress(address); setConfirmed(false); clearTimes(); }} />
               <button type="button" className={choiceClass} aria-label={t('bookingFlow.locate', 'Use current location')} onClick={() => {
                 navigator.geolocation?.getCurrentPosition(({ coords }) => {
                   setPickupAddress(`${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)}`);

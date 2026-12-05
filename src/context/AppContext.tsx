@@ -184,13 +184,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let refreshQueued = false;
     let bookingReadActive = false;
     let bookingReadQueued = false;
+    let bookingReadVersion = 0;
+    let appliedFullBookingRead = 0;
+    const singleBookingReads = new Map<string, AbortController>();
     let events: EventSource | null = null;
 
     function onRemoteChange(event: MessageEvent<string>) {
+      if (event.data.startsWith('booking:')) {
+        void refreshSingleBooking(decodeURIComponent(event.data.slice('booking:'.length)));
+        return;
+      }
       void refreshBookings(true);
       if (event.data === 'bookings') return;
       if (polling) refreshQueued = true;
       else void refreshData();
+    }
+
+    async function refreshSingleBooking(id: string) {
+      if (!isSubscribed || document.visibilityState === 'hidden') return;
+      singleBookingReads.get(id)?.abort();
+      const controller = new AbortController();
+      singleBookingReads.set(id, controller);
+      const version = ++bookingReadVersion;
+      try {
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(4000)]);
+        const [booking] = await dbFetchBookings(signal, id) ?? [];
+        if (!isSubscribed || controller.signal.aborted || version < appliedFullBookingRead) return;
+        if (!booking) {
+          void refreshBookings(true);
+          return;
+        }
+        setBookings(previous => previous.some(item => item.id === id)
+          ? previous.map(item => item.id === id ? booking : item)
+          : [booking, ...previous]);
+      } catch {
+        if (!controller.signal.aborted) void refreshBookings(true);
+      } finally {
+        if (singleBookingReads.get(id) === controller) singleBookingReads.delete(id);
+      }
     }
 
     async function refreshBookings(invalidated = false) {
@@ -200,9 +231,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
       bookingReadActive = true;
+      const version = ++bookingReadVersion;
       try {
         const latest = await dbFetchBookings(AbortSignal.timeout(8000));
-        if (isSubscribed && !bookingReadQueued && latest) setBookings(latest);
+        if (isSubscribed && !bookingReadQueued && latest && version === bookingReadVersion) {
+          appliedFullBookingRead = version;
+          setBookings(latest);
+        }
       } catch (error) {
         console.warn('Booking refresh failed:', error);
       } finally {
@@ -393,6 +428,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     return () => {
       isSubscribed = false;
+      singleBookingReads.forEach(controller => controller.abort());
       events?.close();
       if (pollTimer) clearInterval(pollTimer);
       document.removeEventListener('visibilitychange', refreshDashboard);

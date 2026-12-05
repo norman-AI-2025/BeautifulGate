@@ -8,7 +8,6 @@ import { ProgressConnector, ProgressMarker } from '@/components/BookingProgress'
 import { 
   Car, 
   Building2, 
-  Phone, 
   Clock, 
   Navigation, 
   Check, 
@@ -21,7 +20,6 @@ import {
 } from 'lucide-react';
 import { TransitBooking, TransitStatus, TransitService } from '@/types';
 import { groupBookingsIntoServices } from '@/lib/transitService';
-import { formatPhoneNumber } from '@/lib/formatters';
 import { VanFloorPlanModal } from '@/components/VanFloorPlanModal';
 
 export default function AdminDispatchPage() {
@@ -215,16 +213,6 @@ export default function AdminDispatchPage() {
                 {currentActiveDispatch.passenger_name}
               </h3>
               <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
-                <div className="flex items-center gap-1.5">
-                  <Phone className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                  <a
-                    href={`tel:${currentActiveDispatch.phone.replace(/[^0-9+]/g, '')}`}
-                    className="font-mono font-bold text-white hover:text-slate-700 transition-colors"
-                  >
-                    {formatPhoneNumber(currentActiveDispatch.phone)}
-                  </a>
-                </div>
-
                 {currentActiveDispatch.donation && (
                   <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-xs font-bold">
                     <HeartHandshake className="h-3.5 w-3.5 text-emerald-400" />
@@ -394,7 +382,7 @@ export default function AdminDispatchPage() {
                             : 'hover:bg-neutral-50/80'
                         }`}
                       >
-                        {/* 1. Name, Contact & Schedule */}
+                        {/* 1. Name & Schedule */}
                         <td className="py-4 px-5">
                           <div className="space-y-1">
                             <div className="flex items-center gap-2">
@@ -412,28 +400,18 @@ export default function AdminDispatchPage() {
                               )}
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-2 text-[11px] text-neutral-500 font-mono">
-                              <span className="font-bold text-neutral-700">{formatPhoneNumber(service.phone)}</span>
-                              <span>·</span>
-                              <span>OKU: {service.oku_id || '—'}</span>
-                              <span>·</span>
-                              <span className="font-sans font-semibold text-neutral-600 bg-neutral-100 px-1.5 py-0.5 rounded">
+                            <div className="flex flex-wrap items-center gap-2 pt-1 text-sm font-bold tabular-nums">
+                              <span className="rounded-md bg-neutral-900 px-2.5 py-1 text-white">
                                 {service.date}
                               </span>
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px]">
-                              <span className="font-mono font-bold text-slate-950 bg-slate-100/80 px-2 py-0.5 rounded border border-slate-200 tabular-nums">
+                              <span className="rounded-md border border-slate-200 bg-slate-100 px-2.5 py-1 text-slate-950">
                                 Go: {outbound.appointment_time}
                               </span>
                               {isRoundtrip && returnLeg && (
-                                <span className="font-mono font-bold text-amber-950 bg-amber-100/80 px-2 py-0.5 rounded border border-amber-200 tabular-nums">
+                                <span className="rounded-md border border-amber-200 bg-amber-100 px-2.5 py-1 text-amber-950">
                                   Return: {returnLeg.appointment_time}
                                 </span>
                               )}
-                              <span className="font-mono text-neutral-500 text-[10px]">
-                                ({outbound.assigned_space})
-                              </span>
                             </div>
                           </div>
                         </td>
@@ -574,9 +552,6 @@ export default function AdminDispatchPage() {
                                     {isRoundtrip ? t('admin.roundtripService', 'Roundtrip Service') : t('admin.oneWayService', 'One-Way')}
                                   </span>
                                 </div>
-                                <span className="font-mono text-xs font-bold text-neutral-500">
-                                  OKU: {service.oku_id || '—'}
-                                </span>
                               </div>
 
                               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

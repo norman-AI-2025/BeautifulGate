@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { AddressSuggestions } from './AddressSuggestions';
 import { 
   X, 
   Lock, 
@@ -652,11 +653,10 @@ export const VanFloorPlanModal: React.FC<VanFloorPlanModalProps> = ({
                 </div>
 
                 {isEditingPickup ? (
-                  <input
-                    type="text"
+                  <AddressSuggestions
                     required
                     value={pickupAddress}
-                    onChange={(e) => setPickupAddress(e.target.value)}
+                    onChange={setPickupAddress}
                     placeholder="Type pickup residence address..."
                     className="apple-input w-full text-xs font-medium"
                   />

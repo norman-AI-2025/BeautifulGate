@@ -5,7 +5,11 @@ export type MobilityType =
   | 'Manual Wheelchair' 
   | 'Assisted Walk' 
   | 'None' 
-  | 'None / Escort';
+  | 'None / Escort'
+  | 'Blind'
+  | 'Deaf and Mute'
+  | 'Autistic'
+  | 'Learning Disability';
 
 export type AssignedSpace =
   | 'Row 1: Front Passenger Seat'

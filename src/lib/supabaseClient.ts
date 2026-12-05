@@ -211,12 +211,13 @@ function dispatchStatus(value: unknown): keyof typeof storedDispatchStatuses | u
     : undefined;
 }
 
-export async function dbFetchBookings(signal?: AbortSignal): Promise<TransitBooking[] | null> {
+export async function dbFetchBookings(signal?: AbortSignal, bookingId?: string): Promise<TransitBooking[] | null> {
   if (!supabase) return null;
   const query = supabase
     .from('transit_bookings')
     .select('*')
     .order('created_at', { ascending: false });
+  if (bookingId) query.eq('id', bookingId);
   const { data, error } = await (signal ? query.abortSignal(signal) : query);
 
   if (error) {

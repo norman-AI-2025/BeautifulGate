@@ -14,7 +14,7 @@ function fail(status: number, message: string) {
   return NextResponse.json({ code: String(status), message }, { status });
 }
 
-function notifyDashboardChange(url: string, key: string, table: string) {
+function notifyDashboardChange(url: string, key: string, table: string, bookingId?: string) {
   after(async () => {
     try {
       const response = await fetch(new URL('/realtime/v1/api/broadcast', url), {
@@ -26,7 +26,7 @@ function notifyDashboardChange(url: string, key: string, table: string) {
         },
         body: JSON.stringify({
           messages: [{
-            topic: DASHBOARD_CHANGE_TOPIC, event: 'changed', private: true, payload: { table },
+            topic: DASHBOARD_CHANGE_TOPIC, event: 'changed', private: true, payload: { table, bookingId },
           }],
         }),
         signal: AbortSignal.timeout(2000),
@@ -102,7 +102,12 @@ export async function GET(request: NextRequest, ctx: Context) {
   const ownProfile = table === 'transit_bookings' && user.role === 'customer'
     ? client.from('profiles').select('ic_or_oku_number').eq('id', user.id).maybeSingle()
     : null;
-  const [{ data, error }, profile] = await Promise.all([client.from(table).select('*'), ownProfile]);
+  const idFilter = request.nextUrl.searchParams.get('id');
+  const bookingQuery = client.from(table).select('*');
+  const query = table === 'transit_bookings' && idFilter?.startsWith('eq.')
+    ? bookingQuery.eq('id', idFilter.slice(3))
+    : bookingQuery;
+  const [{ data, error }, profile] = await Promise.all([query, ownProfile]);
   if (error) return fail(502, 'Database read failed.');
   let rows = (data || []) as Row[];
 
@@ -141,6 +146,7 @@ async function forward(
   payload: unknown,
   id?: string,
   insertOnly = false,
+  assignedDriver?: string,
 ) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -148,12 +154,19 @@ async function forward(
   const target = new URL(`/rest/v1/${table}`, url);
   if (id) target.searchParams.set('id', `eq.${id}`);
   else if (request.method === 'POST' && !insertOnly) target.searchParams.set('on_conflict', 'id');
+  if (assignedDriver !== undefined) target.searchParams.set('assigned_driver', `eq."${assignedDriver.replace(/["\\]/g, '\\$&')}"`);
+  const bookingPatch = table === 'transit_bookings' && request.method === 'PATCH';
+  const prefer = request.headers.get('prefer') || 'return=minimal';
+  const preferences = prefer.split(',').map(value => value.trim());
+  const returnBooking = preferences.includes('return=representation');
+  if (bookingPatch && !returnBooking) target.searchParams.set('select', 'id');
 
   const headers = new Headers({
     apikey: key,
     Authorization: `Bearer ${key}`,
     'Content-Type': 'application/json',
-    Prefer: insertOnly ? 'return=minimal' : (request.headers.get('prefer') || 'return=minimal'),
+    Prefer: bookingPatch ? [...preferences.filter(value => !value.startsWith('return=')), 'return=representation'].join(',')
+      : insertOnly ? 'return=minimal' : prefer,
   });
   const upstream = await fetch(target, {
     method: request.method,
@@ -162,7 +175,11 @@ async function forward(
     cache: 'no-store',
   });
   const body = await upstream.text();
-  if (upstream.ok) notifyDashboardChange(url, key, table);
+  if (upstream.ok) {
+    if (bookingPatch && (!body || body.trim() === '[]')) return fail(404, 'Booking not found for this account.');
+    notifyDashboardChange(url, key, table, bookingPatch ? id : undefined);
+    if (bookingPatch && !returnBooking) return new Response(null, { status: 204 });
+  }
   return new Response(body || null, {
     status: upstream.status,
     headers: { 'Content-Type': upstream.headers.get('content-type') || 'application/json' },
@@ -232,6 +249,14 @@ async function writeExisting(request: NextRequest, ctx: Context) {
   const idFilter = request.nextUrl.searchParams.get('id');
   if (!idFilter?.startsWith('eq.') || idFilter.length < 4) return fail(400, 'A record ID is required.');
   const id = idFilter.slice(3);
+  if (request.method === 'PATCH' && table === 'transit_bookings' && user.role !== 'customer') {
+    const changes = await request.json().catch(() => null);
+    if (!changes || typeof changes !== 'object' || Array.isArray(changes)) return fail(400, 'Invalid data.');
+    const allowed = new Set(['status', 'rating_feedback', 'updated_at']);
+    if (user.role === 'driver' && Object.keys(changes).some(key => !allowed.has(key))) return fail(403, 'Not permitted.');
+    // Confirm ownership in the same database operation that writes the status.
+    return forward(request, table, changes, id, false, user.role === 'driver' ? user.full_name : undefined);
+  }
   const { data: existing, error } = await client.from(table).select('*').eq('id', id).maybeSingle();
   if (error || !existing) return fail(404, 'Record not found.');
   const row = existing as Row;
@@ -253,10 +278,6 @@ async function writeExisting(request: NextRequest, ctx: Context) {
           String(row.oku_id || '').replace(/\D/g, '') !== profileIc) return fail(403, 'Not your booking.');
       const allowed = new Set(['rating', 'rating_feedback', 'donation_amount', 'donation_method',
         'donation_status', 'donation_recorded_at', 'updated_at']);
-      if (Object.keys(changes).some(key => !allowed.has(key))) return fail(403, 'Not permitted.');
-    } else if (table === 'transit_bookings' && user.role === 'driver') {
-      if (row.assigned_driver !== user.full_name) return fail(403, 'Not your dispatch.');
-      const allowed = new Set(['status', 'rating_feedback', 'updated_at']);
       if (Object.keys(changes).some(key => !allowed.has(key))) return fail(403, 'Not permitted.');
     } else {
       return fail(403, 'Not permitted.');

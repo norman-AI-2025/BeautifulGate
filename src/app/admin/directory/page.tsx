@@ -50,7 +50,7 @@ export default function AdminDirectoryPage() {
   const [directorySearchQuery, setDirectorySearchQuery] = useState('');
   const [directoryRoleFilter, setDirectoryRoleFilter] = useState<'all' | 'customer' | 'driver' | 'admin' | 'pending_approval'>('all');
   const [selectedProfileForModal, setSelectedProfileForModal] = useState<Profile | null>(null);
-  const [profileModalMode, setProfileModalMode] = useState<'admin_manage_driver' | 'admin_view' | 'edit_self'>('admin_view');
+  const [profileModalMode, setProfileModalMode] = useState<'admin_manage_driver' | 'admin_view' | 'admin_edit' | 'edit_self'>('admin_view');
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [isVehicleModalOpen, setIsVehicleModalOpen] = useState(false);
   const [profileToDelete, setProfileToDelete] = useState<Profile | null>(null);
@@ -145,12 +145,6 @@ export default function AdminDirectoryPage() {
       );
     });
   }, [profiles, directoryRoleFilter, directorySearchQuery]);
-
-  const handleManageDriver = (driverProf: Profile) => {
-    setSelectedProfileForModal(driverProf);
-    setProfileModalMode('admin_manage_driver');
-    setIsProfileModalOpen(true);
-  };
 
   const handleViewProfile = (userProf: Profile) => {
     setSelectedProfileForModal(userProf);
@@ -661,8 +655,7 @@ export default function AdminDirectoryPage() {
                       <div className="flex flex-col items-start gap-1.5">
                         <div className="flex flex-wrap items-center gap-1.5">
                           {viewProfileButton}
-                          {p.is_approved === false ? (
-                            <>
+                          {p.is_approved === false && (
                               <button
                                 type="button"
                                 onClick={() => approveDriverAccount(p.id)}
@@ -672,24 +665,6 @@ export default function AdminDirectoryPage() {
                                 <Check className="h-3.5 w-3.5" />
                                 <span>{t('admin.approveStaff', 'Approve Driver')}</span>
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => handleManageDriver(p)}
-                                className="px-2.5 py-1.5 rounded-xl border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-700 font-bold text-xs flex items-center gap-1"
-                              >
-                                <Edit3 className="h-3 w-3" />
-                                <span>{t('admin.reviewStaff', 'Review')}</span>
-                              </button>
-                            </>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => handleManageDriver(p)}
-                              className="px-3.5 py-1.5 rounded-xl bg-slate-700 hover:bg-slate-700 text-white font-black text-xs flex flex-wrap items-center gap-1.5 shadow-xs transition-all active:scale-95"
-                            >
-                              <Edit3 className="h-3.5 w-3.5" />
-                              <span>{t('admin.manageDriver', 'Manage Driver')}</span>
-                            </button>
                           )}
 
                           {p.id !== currentUser?.id && (
@@ -721,20 +696,6 @@ export default function AdminDirectoryPage() {
                               <span>{t('admin.approveSupervisor', 'Approve Admin')}</span>
                             </button>
                           )}
-                          {(p.id === currentUser?.id || p.email === currentUser?.email || currentUser?.role === 'admin') ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedProfileForModal(p);
-                                setProfileModalMode('edit_self');
-                                setIsProfileModalOpen(true);
-                              }}
-                              className="px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-700 text-slate-700 hover:text-white border border-slate-200 font-bold text-xs flex flex-wrap items-center gap-1.5 shadow-xs transition-all active:scale-95"
-                            >
-                              <User className="h-3.5 w-3.5" />
-                              <span>{t('profile.edit', 'Edit Profile')}</span>
-                            </button>
-                          ) : null}
 
                           {p.id !== currentUser?.id && (
                             <button
@@ -752,20 +713,6 @@ export default function AdminDirectoryPage() {
                       <div className="flex flex-col items-start gap-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           {viewProfileButton}
-                          {(p.id === currentUser?.id || p.email === currentUser?.email || currentUser?.role === 'admin') ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedProfileForModal(p);
-                                setProfileModalMode('edit_self');
-                                setIsProfileModalOpen(true);
-                              }}
-                              className="px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-700 text-slate-700 hover:text-white border border-slate-200 font-bold text-xs flex flex-wrap items-center gap-1.5 shadow-xs transition-all active:scale-95"
-                            >
-                              <User className="h-3.5 w-3.5" />
-                              <span>{t('profile.edit', 'Edit Profile')}</span>
-                            </button>
-                          ) : null}
 
                           {p.id !== currentUser?.id && (
                             <button
@@ -805,6 +752,11 @@ export default function AdminDirectoryPage() {
           onClose={() => setIsProfileModalOpen(false)}
           profile={selectedProfileForModal}
           mode={profileModalMode}
+          onEdit={currentUser?.role === 'admin' && selectedProfileForModal ? () => {
+            setProfileModalMode(selectedProfileForModal.role === 'driver'
+              ? 'admin_manage_driver'
+              : selectedProfileForModal.id === currentUser.id ? 'edit_self' : 'admin_edit');
+          } : undefined}
         />
       )}
 

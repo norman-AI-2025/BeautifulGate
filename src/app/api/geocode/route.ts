@@ -178,15 +178,16 @@ const VERIFIED_MALAYSIAN_HOSPITALS: VerifiedLocation[] = [
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const query = searchParams.get('q')?.trim() || '';
+  const addressSearch = searchParams.get('kind') === 'address';
 
   if (!query || query.length < 2) {
-    return NextResponse.json(VERIFIED_MALAYSIAN_HOSPITALS.slice(0, 10));
+    return NextResponse.json(addressSearch ? [] : VERIFIED_MALAYSIAN_HOSPITALS.slice(0, 10));
   }
 
   const queryLower = query.toLowerCase();
 
   // 1. First check matching verified Malaysian hospitals for instant <10ms match
-  const matchedHospitals = VERIFIED_MALAYSIAN_HOSPITALS.filter(
+  const matchedHospitals = addressSearch ? [] : VERIFIED_MALAYSIAN_HOSPITALS.filter(
     h =>
       h.name.toLowerCase().includes(queryLower) ||
       h.display_name.toLowerCase().includes(queryLower) ||
@@ -237,7 +238,7 @@ export async function GET(request: Request) {
       // Merge and deduplicate by name
       const combined = [...matchedHospitals];
       externalResults.forEach(ext => {
-        if (!combined.some(c => c.name.toLowerCase() === ext.name.toLowerCase())) {
+        if (!combined.some(c => addressSearch ? c.display_name === ext.display_name : c.name.toLowerCase() === ext.name.toLowerCase())) {
           combined.push(ext);
         }
       });

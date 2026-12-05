@@ -45,9 +45,12 @@ export async function GET(request: NextRequest) {
 
       send('retry: 1000\n\n');
       channel.on('broadcast', { event: 'changed' }, message => {
-        send(message.payload?.table === 'transit_bookings'
-          ? 'data: bookings\n\n'
-          : 'data: changed\n\n');
+        const { table, bookingId } = message.payload ?? {};
+        if (table === 'transit_bookings' && typeof bookingId === 'string') {
+          send(`data: booking:${encodeURIComponent(bookingId)}\n\n`);
+        } else {
+          send(table === 'transit_bookings' ? 'data: bookings\n\n' : 'data: changed\n\n');
+        }
       });
       channel.subscribe(status => {
         if (status === 'SUBSCRIBED') send('data: ready\n\n');
