@@ -1,22 +1,17 @@
 import { NextRequest } from 'next/server';
 import { verifySessionToken } from '@/lib/serverAuth';
-import { getServerSupabase } from '@/lib/serverSupabase';
-
-const tables = [
-  'profiles', 'transit_bookings', 'card_products', 'card_work_logs',
-  'vehicles', 'driver_leaves',
-];
+import { createServerSupabase, DASHBOARD_CHANGE_TOPIC } from '@/lib/serverSupabase';
 
 export async function GET(request: NextRequest) {
   const token = request.cookies.get('bg_session')?.value;
   const user = token ? await verifySessionToken(token) : null;
   if (!user) return new Response(null, { status: 401 });
 
-  const db = getServerSupabase();
+  const db = createServerSupabase();
   if (!db) return new Response(null, { status: 503 });
 
   // Keep database credentials and row payloads on the server.
-  const channel = db.channel(`dashboard-events:${crypto.randomUUID()}`);
+  const channel = db.channel(DASHBOARD_CHANGE_TOPIC, { config: { private: true } });
   const encoder = new TextEncoder();
   let dispose = () => {};
   const stream = new ReadableStream<Uint8Array>({
@@ -35,7 +30,7 @@ export async function GET(request: NextRequest) {
         closed = true;
         clearInterval(heartbeat);
         request.signal.removeEventListener('abort', stop);
-        void db.removeChannel(channel);
+        db.realtime.disconnect();
       };
       function stop() {
         if (closed) return;
@@ -48,12 +43,12 @@ export async function GET(request: NextRequest) {
         return;
       }
 
-      send('retry: 5000\n\n');
-      for (const table of tables) {
-        channel.on('postgres_changes', { event: '*', schema: 'public', table }, () => {
-          send('data: changed\n\n');
-        });
-      }
+      send('retry: 1000\n\n');
+      channel.on('broadcast', { event: 'changed' }, message => {
+        send(message.payload?.table === 'transit_bookings'
+          ? 'data: bookings\n\n'
+          : 'data: changed\n\n');
+      });
       channel.subscribe(status => {
         if (status === 'SUBSCRIBED') send('data: ready\n\n');
         else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') stop();

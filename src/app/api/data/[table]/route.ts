@@ -1,5 +1,5 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { getServerSupabase } from '@/lib/serverSupabase';
+import { after, NextRequest, NextResponse } from 'next/server';
+import { DASHBOARD_CHANGE_TOPIC, getServerSupabase } from '@/lib/serverSupabase';
 import { verifySessionToken, type SessionUser } from '@/lib/serverAuth';
 
 const TABLES = new Set([
@@ -12,6 +12,30 @@ type Context = RouteContext<'/api/data/[table]'>;
 
 function fail(status: number, message: string) {
   return NextResponse.json({ code: String(status), message }, { status });
+}
+
+function notifyDashboardChange(url: string, key: string, table: string) {
+  after(async () => {
+    try {
+      const response = await fetch(new URL('/realtime/v1/api/broadcast', url), {
+        method: 'POST',
+        headers: {
+          apikey: key,
+          Authorization: `Bearer ${key}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          messages: [{
+            topic: DASHBOARD_CHANGE_TOPIC, event: 'changed', private: true, payload: { table },
+          }],
+        }),
+        signal: AbortSignal.timeout(2000),
+      });
+      if (!response.ok) console.warn('Dashboard notification rejected:', response.status);
+    } catch (error) {
+      console.warn('Dashboard notification failed:', error);
+    }
+  });
 }
 
 async function getContext(request: NextRequest, ctx: Context) {
@@ -75,15 +99,16 @@ export async function GET(request: NextRequest, ctx: Context) {
   const { table, client, user } = context;
   if (!user) return fail(401, 'Sign in required.');
 
-  const { data, error } = await client.from(table).select('*');
+  const ownProfile = table === 'transit_bookings' && user.role === 'customer'
+    ? client.from('profiles').select('ic_or_oku_number').eq('id', user.id).maybeSingle()
+    : null;
+  const [{ data, error }, profile] = await Promise.all([client.from(table).select('*'), ownProfile]);
   if (error) return fail(502, 'Database read failed.');
   let rows = (data || []) as Row[];
 
   if (table === 'profiles') rows = rows.map(row => cleanProfile(row, user));
   if (table === 'transit_bookings' && user.role === 'customer') {
-    const { data: profile } = await client.from('profiles')
-      .select('ic_or_oku_number').eq('id', user.id).maybeSingle();
-    const ownIc = String(profile?.ic_or_oku_number || '').replace(/\D/g, '');
+    const ownIc = String(profile?.data?.ic_or_oku_number || '').replace(/\D/g, '');
     rows = rows.map(row => cleanBooking(row, user, ownIc));
   }
   if (table === 'card_work_logs' && user.role !== 'admin') {
@@ -137,6 +162,7 @@ async function forward(
     cache: 'no-store',
   });
   const body = await upstream.text();
+  if (upstream.ok) notifyDashboardChange(url, key, table);
   return new Response(body || null, {
     status: upstream.status,
     headers: { 'Content-Type': upstream.headers.get('content-type') || 'application/json' },
@@ -173,6 +199,9 @@ export async function POST(request: NextRequest, ctx: Context) {
     const { data, error } = await client.from('profiles').update(changes).eq('id', user.id)
       .select('id').maybeSingle();
     if (error) return NextResponse.json({ code: error.code, message: 'Profile update was rejected.' }, { status: 400 });
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (data && url && key) notifyDashboardChange(url, key, table);
     return data ? new Response(null, { status: 204 }) : fail(404, 'Profile not found.');
   }
 

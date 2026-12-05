@@ -196,12 +196,28 @@ export async function dbDeleteProfile(profileId: string): Promise<boolean> {
 // ==============================================================================
 // TRANSIT BOOKINGS API
 // ==============================================================================
-export async function dbFetchBookings(): Promise<TransitBooking[] | null> {
+// The database accepts these coarse statuses; the timeline tag preserves the exact UI stage.
+const storedDispatchStatuses = {
+  en_route_pickup: 'in_progress',
+  picked_up: 'in_progress',
+  en_route_hospital: 'in_progress',
+  dropped_off: 'completed',
+  en_route_next: 'completed',
+} as const;
+
+function dispatchStatus(value: unknown): keyof typeof storedDispatchStatuses | undefined {
+  return typeof value === 'string' && Object.hasOwn(storedDispatchStatuses, value)
+    ? value as keyof typeof storedDispatchStatuses
+    : undefined;
+}
+
+export async function dbFetchBookings(signal?: AbortSignal): Promise<TransitBooking[] | null> {
   if (!supabase) return null;
-  const { data, error } = await supabase
+  const query = supabase
     .from('transit_bookings')
     .select('*')
     .order('created_at', { ascending: false });
+  const { data, error } = await (signal ? query.abortSignal(signal) : query);
 
   if (error) {
     console.error('Supabase fetchBookings error:', error);
@@ -243,6 +259,18 @@ export async function dbFetchBookings(): Promise<TransitBooking[] | null> {
                      Boolean(row.rating_feedback && row.rating_feedback.includes('[journey:return]'));
     const journey_type: 'outbound' | 'return' = isReturn ? 'return' : 'outbound';
 
+    let status = row.status;
+    if (row.status === 'in_progress' || row.status === 'completed') {
+      const savedStage = dispatchStatus(parsedTimestamps.dispatch_status);
+      // Older rows stored the detailed stage only as a timestamp.
+      const legacyStage = (Object.keys(storedDispatchStatuses) as (keyof typeof storedDispatchStatuses)[])
+        .filter(stage => storedDispatchStatuses[stage] === row.status && typeof parsedTimestamps[stage] === 'string')
+        .sort((a, b) => parsedTimestamps[b].localeCompare(parsedTimestamps[a]))[0];
+      status = savedStage && storedDispatchStatuses[savedStage] === row.status
+        ? savedStage
+        : legacyStage ?? (row.status === 'completed' ? 'dropped_off' : 'en_route_pickup');
+    }
+
     return {
       id: row.id,
       passenger_id: row.passenger_id || row.id,
@@ -255,7 +283,7 @@ export async function dbFetchBookings(): Promise<TransitBooking[] | null> {
       clinic_department: row.clinic_department || (isReturn ? 'Return: Hospital → Home' : 'General Outpatient / Clinic'),
       date: row.date,
       appointment_time: row.appointment_time,
-      status: row.status,
+      status,
       assigned_space: row.assigned_space,
       assigned_driver: row.assigned_driver || 'Assigned Driver',
       journey_type,
@@ -344,15 +372,18 @@ export async function dbUpdateBooking(id: string, updates: Record<string, any>):
     updated_at: new Date().toISOString(),
   };
 
-  if (updates.status !== undefined) payload.status = updates.status;
+  const stage = dispatchStatus(updates.status);
+  if (updates.status !== undefined) payload.status = stage ? storedDispatchStatuses[stage] : updates.status;
   if (updates.assigned_driver !== undefined) payload.assigned_driver = updates.assigned_driver;
   if (updates.driver_avatar !== undefined) payload.driver_avatar = updates.driver_avatar;
   if (updates.rating !== undefined) payload.rating = updates.rating;
   if (updates.rating_feedback !== undefined) payload.rating_feedback = updates.rating_feedback;
-  if (updates.timestamps !== undefined) {
+  if (updates.timestamps !== undefined || stage) {
     // Safely embed timestamps in rating_feedback as [ts:JSON]
     const cleanFeedback = (updates.rating_feedback || '').replace(/\[ts:.+?\]\s?/, '').trim();
-    payload.rating_feedback = `[ts:${JSON.stringify(updates.timestamps)}] ${cleanFeedback}`.trim();
+    const timestamps = { ...updates.timestamps };
+    if (stage) timestamps.dispatch_status = stage;
+    payload.rating_feedback = `[ts:${JSON.stringify(timestamps)}] ${cleanFeedback}`.trim();
   }
   if (updates.donation_amount !== undefined) payload.donation_amount = updates.donation_amount;
   if (updates.donation_method !== undefined) payload.donation_method = updates.donation_method;
@@ -361,22 +392,6 @@ export async function dbUpdateBooking(id: string, updates: Record<string, any>):
 
   const { error } = await supabase.from('transit_bookings').update(payload).eq('id', id);
   if (error) {
-    // If error is check constraint violation for detailed sub-status (e.g. en_route_pickup),
-    // fallback gracefully to compatible status 'in_progress' or 'completed' so Supabase always persists!
-    if (error.code === '23514' && updates.status) {
-      let fallbackStatus = 'in_progress';
-      if (updates.status === 'dropped_off' || updates.status === 'en_route_next') {
-        fallbackStatus = 'completed';
-      }
-      console.warn(`Supabase status constraint fallback: updating ${updates.status} as ${fallbackStatus}`);
-      const { error: retryError } = await supabase
-        .from('transit_bookings')
-        .update({ ...payload, status: fallbackStatus })
-        .eq('id', id);
-
-      if (!retryError) return true;
-    }
-
     console.error('Supabase updateBooking error:', error);
     return false;
   }

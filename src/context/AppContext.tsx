@@ -182,24 +182,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let pollTimer: ReturnType<typeof setInterval> | null = null;
     let polling = false;
     let refreshQueued = false;
+    let bookingReadActive = false;
+    let bookingReadQueued = false;
     let events: EventSource | null = null;
 
-    function onRemoteChange() {
+    function onRemoteChange(event: MessageEvent<string>) {
+      void refreshBookings(true);
+      if (event.data === 'bookings') return;
       if (polling) refreshQueued = true;
       else void refreshData();
+    }
+
+    async function refreshBookings(invalidated = false) {
+      if (!isSubscribed || document.visibilityState === 'hidden') return;
+      if (bookingReadActive) {
+        bookingReadQueued ||= invalidated;
+        return;
+      }
+      bookingReadActive = true;
+      try {
+        const latest = await dbFetchBookings(AbortSignal.timeout(8000));
+        if (isSubscribed && !bookingReadQueued && latest) setBookings(latest);
+      } catch (error) {
+        console.warn('Booking refresh failed:', error);
+      } finally {
+        bookingReadActive = false;
+        if (bookingReadQueued) {
+          bookingReadQueued = false;
+          void refreshBookings();
+        }
+      }
     }
 
     async function refreshData() {
       if (polling || !isSubscribed || document.visibilityState === 'hidden') return;
       polling = true;
       try {
-        const [nextProfiles, nextBookings, nextProducts, nextLogs, nextVehicles, nextLeaves] = await Promise.all([
-          dbFetchProfiles(), dbFetchBookings(), dbFetchProducts(),
+        const [nextProfiles, nextProducts, nextLogs, nextVehicles, nextLeaves] = await Promise.all([
+          dbFetchProfiles(), dbFetchProducts(),
           dbFetchWorkLogs(), dbFetchVehicles(), dbFetchDriverLeaves(),
         ]);
         if (!isSubscribed) return;
         if (nextProfiles) setProfiles(nextProfiles);
-        if (nextBookings) setBookings(nextBookings);
         if (nextProducts) setProducts(nextProducts);
         if (nextLogs) setWorkLogs(nextLogs);
         if (nextVehicles) setVehicles(nextVehicles);
@@ -213,6 +237,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           void refreshData();
         }
       }
+    }
+
+    function refreshDashboard() {
+      void refreshBookings();
+      void refreshData();
     }
 
     async function initializeData() {
@@ -311,10 +340,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (isSubscribed) {
           events = new EventSource('/api/data/events');
           events.onmessage = onRemoteChange;
-          pollTimer = setInterval(refreshData, 5000);
-          document.addEventListener('visibilitychange', refreshData);
-          window.addEventListener('focus', refreshData);
-          window.addEventListener('online', refreshData);
+          pollTimer = setInterval(refreshDashboard, 5000);
+          document.addEventListener('visibilitychange', refreshDashboard);
+          window.addEventListener('focus', refreshDashboard);
+          window.addEventListener('online', refreshDashboard);
         }
       }
 
@@ -366,9 +395,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isSubscribed = false;
       events?.close();
       if (pollTimer) clearInterval(pollTimer);
-      document.removeEventListener('visibilitychange', refreshData);
-      window.removeEventListener('focus', refreshData);
-      window.removeEventListener('online', refreshData);
+      document.removeEventListener('visibilitychange', refreshDashboard);
+      window.removeEventListener('focus', refreshDashboard);
+      window.removeEventListener('online', refreshDashboard);
     };
   }, []);
 
@@ -944,13 +973,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Update Booking Status
   const updateBookingStatus = useCallback((bookingId: string, newStatus: TransitStatus) => {
     const nowIso = new Date().toISOString();
-    let updatedTimestamps: any = {};
+    const booking = bookings.find(b => b.id === bookingId);
+    if (!booking) return;
+    const updatedTimestamps = { ...booking.timestamps, [newStatus]: nowIso };
     const updated = bookings.map(b => {
       if (b.id === bookingId) {
-        updatedTimestamps = {
-          ...b.timestamps,
-          [newStatus]: nowIso,
-        };
         return {
           ...b,
           status: newStatus,
@@ -962,7 +989,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     saveBookings(updated);
     dbUpdateBooking(bookingId, { 
       status: newStatus,
-      timestamps: updatedTimestamps 
+      timestamps: updatedTimestamps,
+      rating_feedback: [booking.journey_type === 'return' ? '[journey:return]' : '', booking.feedback]
+        .filter(Boolean).join(' '),
     }).catch(err => console.warn(err));
   }, [bookings, saveBookings]);
 
