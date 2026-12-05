@@ -231,8 +231,8 @@ export function TransitBookingForm({ date, legacyDate, onProgress, onSuccess }: 
         {trip && (
           <div className="space-y-3 border-t border-neutral-200 pt-4">
             <label id="booking-step-3" tabIndex={-1} htmlFor="booking-pickup" className="block scroll-mt-24 font-bold"><BookingStepLabel step={3}>{t('bookingFlow.pickup', 'Confirm your pickup address')}</BookingStepLabel></label>
-            <div className="flex gap-2">
-              <AddressSuggestions id="booking-pickup" value={pickupAddress} className={inputClass}
+            <div className="flex items-start gap-2">
+              <AddressSuggestions inline id="booking-pickup" value={pickupAddress} className={inputClass}
                 onChange={address => { setPickupAddress(address); setConfirmed(false); clearTimes(); }} />
               <button type="button" className={choiceClass} aria-label={t('bookingFlow.locate', 'Use current location')} onClick={() => {
                 navigator.geolocation?.getCurrentPosition(({ coords }) => {

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { 
   Profile, 
   TransitBooking, 
@@ -86,7 +86,7 @@ interface AppContextType {
   isSigningOut: boolean;
   // Booking actions
   createBooking: (data: BookingInput, returnData?: BookingInput) => Promise<TransitBooking>;
-  updateBookingStatus: (bookingId: string, newStatus: TransitStatus) => void;
+  updateBookingStatus: (bookingId: string, newStatus: TransitStatus) => Promise<boolean>;
   approveBooking: (bookingId: string) => void;
   declineBooking: (bookingId: string) => void;
   rateBooking: (bookingId: string, rating: number, feedback?: string) => void;
@@ -162,6 +162,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [sessionProfile, setCurrentUser] = useState<Profile | null>(null);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [bookings, setBookings] = useState<TransitBooking[]>([]);
+  const confirmedStatusVersion = useRef(0);
   const [workLogs, setWorkLogs] = useState<CardWorkLog[]>([]);
   const [products, setProducts] = useState<CardProduct[]>([]);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
@@ -206,10 +207,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const controller = new AbortController();
       singleBookingReads.set(id, controller);
       const version = ++bookingReadVersion;
+      const statusVersion = confirmedStatusVersion.current;
       try {
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(4000)]);
         const [booking] = await dbFetchBookings(signal, id) ?? [];
-        if (!isSubscribed || controller.signal.aborted || version < appliedFullBookingRead) return;
+        if (!isSubscribed || controller.signal.aborted || version < appliedFullBookingRead ||
+            statusVersion !== confirmedStatusVersion.current) return;
         if (!booking) {
           void refreshBookings(true);
           return;
@@ -232,9 +235,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       bookingReadActive = true;
       const version = ++bookingReadVersion;
+      const statusVersion = confirmedStatusVersion.current;
       try {
         const latest = await dbFetchBookings(AbortSignal.timeout(8000));
-        if (isSubscribed && !bookingReadQueued && latest && version === bookingReadVersion) {
+        if (isSubscribed && !bookingReadQueued && latest && version === bookingReadVersion &&
+            statusVersion === confirmedStatusVersion.current) {
           appliedFullBookingRead = version;
           setBookings(latest);
         }
@@ -1007,29 +1012,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [currentUser, profiles, vehicles, isDateBlockedByMaintenance, isDateBlockedByLeave]);
 
   // Update Booking Status
-  const updateBookingStatus = useCallback((bookingId: string, newStatus: TransitStatus) => {
+  const updateBookingStatus = useCallback(async (bookingId: string, newStatus: TransitStatus) => {
     const nowIso = new Date().toISOString();
     const booking = bookings.find(b => b.id === bookingId);
-    if (!booking) return;
+    if (!booking) return false;
     const updatedTimestamps = { ...booking.timestamps, [newStatus]: nowIso };
-    const updated = bookings.map(b => {
-      if (b.id === bookingId) {
-        return {
-          ...b,
-          status: newStatus,
-          timestamps: updatedTimestamps,
-        };
-      }
-      return b;
-    });
-    saveBookings(updated);
-    dbUpdateBooking(bookingId, { 
-      status: newStatus,
-      timestamps: updatedTimestamps,
-      rating_feedback: [booking.journey_type === 'return' ? '[journey:return]' : '', booking.feedback]
-        .filter(Boolean).join(' '),
-    }).catch(err => console.warn(err));
-  }, [bookings, saveBookings]);
+    try {
+      if (!(await dbUpdateBooking(bookingId, {
+        status: newStatus,
+        timestamps: updatedTimestamps,
+        rating_feedback: [booking.journey_type === 'return' ? '[journey:return]' : '', booking.feedback]
+          .filter(Boolean).join(' '),
+      }))) return false;
+    } catch (error) {
+      console.warn('Could not save booking status:', error);
+      return false;
+    }
+    confirmedStatusVersion.current++;
+    setBookings(previous => previous.map(item => item.id === bookingId
+      ? { ...item, status: newStatus, timestamps: { ...item.timestamps, [newStatus]: nowIso } }
+      : item));
+    return true;
+  }, [bookings]);
 
   const approveBooking = useCallback((bookingId: string) => {
     const nowIso = new Date().toISOString();

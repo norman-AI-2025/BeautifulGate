@@ -200,6 +200,9 @@ export default function DriverPage() {
   const [leaveReason, setLeaveReason] = useState('');
   const [leaveSubmitted, setLeaveSubmitted] = useState(false);
   const [leaveError, setLeaveError] = useState('');
+  const [statusError, setStatusError] = useState('');
+  const [savingStatus, setSavingStatus] = useState(false);
+  const savingStatusRef = useRef(false);
   const [leaveCalendarMonth, setLeaveCalendarMonth] = useState<Date | null>(null);
   const [cashDonationModalBooking, setCashDonationModalBooking] = useState<TransitBooking | null>(null);
   const [expandedJobIds, setExpandedJobIds] = useState<Set<string>>(new Set());
@@ -483,9 +486,25 @@ export default function DriverPage() {
     }
   };
 
-  const handleAdvancePassenger = (jobId: string, bookingId: string, nextStatus: TransitStatus | null) => {
+  const saveRouteStatus = async (bookingIds: string[], nextStatus: TransitStatus) => {
+    if (savingStatusRef.current) return false;
+    savingStatusRef.current = true;
+    setSavingStatus(true);
+    setStatusError('');
+    try {
+      const results = await Promise.all(bookingIds.map(id => updateBookingStatus(id, nextStatus)));
+      if (results.every(Boolean)) return true;
+      setStatusError(t('driverManifest.statusSaveFailed', 'Could not save every trip status. Please try again.'));
+      return false;
+    } finally {
+      savingStatusRef.current = false;
+      setSavingStatus(false);
+    }
+  };
+
+  const handleAdvancePassenger = async (jobId: string, bookingId: string, nextStatus: TransitStatus | null) => {
     if (!nextStatus) return;
-    updateBookingStatus(bookingId, nextStatus);
+    if (!(await saveRouteStatus([bookingId], nextStatus))) return;
 
     // If marking dropped_off, check if all other passengers in this job are completed
     if (nextStatus === 'dropped_off') {
@@ -501,50 +520,18 @@ export default function DriverPage() {
   };
 
   // Advance all passengers in the current time slot to the next collective stage
-  const handleAdvanceEntireSlot = (job: DriverJobGroup) => {
-    // Stage 1: If any unpicked, start pickup route
-    const hasUnpicked = job.bookings.some(b => b.status === 'approved' || b.status === 'pending');
-    if (hasUnpicked) {
-      job.bookings.forEach(b => {
-        if (b.status === 'approved' || b.status === 'pending') {
-          updateBookingStatus(b.id, 'en_route_pickup');
-        }
-      });
+  const handleAdvanceEntireSlot = async (job: DriverJobGroup) => {
+    const stages: [TransitStatus[], TransitStatus][] = [
+      [['approved', 'pending'], 'en_route_pickup'],
+      [['en_route_pickup'], 'picked_up'],
+      [['picked_up'], 'en_route_hospital'],
+      [['en_route_hospital'], 'dropped_off'],
+    ];
+    for (const [current, next] of stages) {
+      const ids = job.bookings.filter(booking => current.includes(booking.status)).map(booking => booking.id);
+      if (!ids.length) continue;
+      if (await saveRouteStatus(ids, next) && next === 'dropped_off') autoScrollToNextJob(job.id);
       return;
-    }
-
-    // Stage 2: If any are en_route_pickup, mark picked up
-    const hasEnRoutePickup = job.bookings.some(b => b.status === 'en_route_pickup');
-    if (hasEnRoutePickup) {
-      job.bookings.forEach(b => {
-        if (b.status === 'en_route_pickup') {
-          updateBookingStatus(b.id, 'picked_up');
-        }
-      });
-      return;
-    }
-
-    // Stage 3: If any are picked up, depart to hospital
-    const hasPickedUp = job.bookings.some(b => b.status === 'picked_up');
-    if (hasPickedUp) {
-      job.bookings.forEach(b => {
-        if (b.status === 'picked_up') {
-          updateBookingStatus(b.id, 'en_route_hospital');
-        }
-      });
-      return;
-    }
-
-    // Stage 4: If any are en_route_hospital, mark dropped off
-    const hasEnRouteHospital = job.bookings.some(b => b.status === 'en_route_hospital');
-    if (hasEnRouteHospital) {
-      job.bookings.forEach(b => {
-        if (b.status === 'en_route_hospital') {
-          updateBookingStatus(b.id, 'dropped_off');
-        }
-      });
-      // All passengers dropped off -> auto-scroll smoothly to next upcoming job!
-      autoScrollToNextJob(job.id);
     }
   };
 
@@ -563,8 +550,7 @@ export default function DriverPage() {
   return (
     <div className="min-h-screen bg-[#f8fafc] text-neutral-900 pb-36">
       <main className="max-w-xl mx-auto px-4 pt-5 sm:px-6 space-y-6">
-        <div>
-        </div>
+        {statusError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-900">{statusError}</p>}
         {/* PENDING APPROVAL WARNING NOTICE */}
         {driverProfile && driverProfile.is_approved === false && (
           <div className="rounded-xl border border-amber-300 bg-amber-50/80 p-4 shadow-xs space-y-1.5">
@@ -948,13 +934,14 @@ export default function DriverPage() {
                         {job.paxCount > 1 && !isCompleted && (
                           <button
                             type="button"
+                            disabled={savingStatus}
                             onClick={(e) => {
                               e.stopPropagation();
                               handleAdvanceEntireSlot(job);
                             }}
                             className="text-[11px] font-bold text-neutral-900 bg-white hover:bg-orange-50 border border-orange-300 px-3 py-1 rounded-xl shadow-xs transition-all active:scale-95 cursor-pointer"
                           >
-                            {t('driverManifest.advanceAll', 'Advance All')}
+                            {savingStatus ? t('common.saving', 'Saving…') : t('driverManifest.advanceAll', 'Advance All')}
                           </button>
                         )}
                       </div>
@@ -1116,6 +1103,7 @@ export default function DriverPage() {
                               {statusAction.nextStatus ? (
                                 <button
                                   type="button"
+                                  disabled={savingStatus}
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     handleAdvancePassenger(job.id, booking.id, statusAction.nextStatus);
@@ -1123,7 +1111,7 @@ export default function DriverPage() {
                                   className={`w-full h-11 rounded-xl flex items-center justify-center gap-2 font-black text-xs sm:text-sm tracking-tight shadow-md transition-all active:scale-[0.98] tap-target cursor-pointer ${statusAction.bgClass}`}
                                 >
                                   <StatusIcon className="h-4 w-4 stroke-[2.5]" />
-                                  <span>{statusAction.label}</span>
+                                  <span>{savingStatus ? t('common.saving', 'Saving…') : statusAction.label}</span>
                                 </button>
                               ) : (
                                 <div className="w-full h-10 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 flex items-center justify-center gap-2 font-black text-xs">

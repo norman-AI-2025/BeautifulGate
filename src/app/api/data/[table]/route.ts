@@ -154,7 +154,7 @@ async function forward(
   const target = new URL(`/rest/v1/${table}`, url);
   if (id) target.searchParams.set('id', `eq.${id}`);
   else if (request.method === 'POST' && !insertOnly) target.searchParams.set('on_conflict', 'id');
-  if (assignedDriver !== undefined) target.searchParams.set('assigned_driver', `eq."${assignedDriver.replace(/["\\]/g, '\\$&')}"`);
+  if (assignedDriver !== undefined) target.searchParams.set('assigned_driver', `eq.${assignedDriver}`);
   const bookingPatch = table === 'transit_bookings' && request.method === 'PATCH';
   const prefer = request.headers.get('prefer') || 'return=minimal';
   const preferences = prefer.split(',').map(value => value.trim());
