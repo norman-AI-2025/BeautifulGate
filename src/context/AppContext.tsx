@@ -159,7 +159,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isLoaded, setIsLoaded] = useState(false);
   const [isSupabaseLive, setIsSupabaseLive] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
-  const [currentUser, setCurrentUser] = useState<Profile | null>(null);
+  const [sessionProfile, setCurrentUser] = useState<Profile | null>(null);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [bookings, setBookings] = useState<TransitBooking[]>([]);
   const [workLogs, setWorkLogs] = useState<CardWorkLog[]>([]);
@@ -167,11 +167,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [driverLeaves, setDriverLeaves] = useState<DriverLeave[]>([]);
 
+  const currentUser = useMemo(() => {
+    if (!sessionProfile) return null;
+    const latestProfile = profiles.find(profile => profile.id === sessionProfile.id);
+    // Refresh profile details without changing the role from the signed session.
+    return latestProfile
+      ? { ...sessionProfile, ...latestProfile, role: sessionProfile.role }
+      : sessionProfile;
+  }, [profiles, sessionProfile]);
+
   // Initialize and Sync (100% Supabase-driven)
   useEffect(() => {
     let isSubscribed = true;
     let pollTimer: ReturnType<typeof setInterval> | null = null;
     let polling = false;
+
+    async function refreshData() {
+      if (polling || !isSubscribed || document.visibilityState === 'hidden') return;
+      polling = true;
+      try {
+        const [nextProfiles, nextBookings, nextProducts, nextLogs, nextVehicles, nextLeaves] = await Promise.all([
+          dbFetchProfiles(), dbFetchBookings(), dbFetchProducts(),
+          dbFetchWorkLogs(), dbFetchVehicles(), dbFetchDriverLeaves(),
+        ]);
+        if (!isSubscribed) return;
+        if (nextProfiles) setProfiles(nextProfiles);
+        if (nextBookings) setBookings(nextBookings);
+        if (nextProducts) setProducts(nextProducts);
+        if (nextLogs) setWorkLogs(nextLogs);
+        if (nextVehicles) setVehicles(nextVehicles);
+        if (nextLeaves) setDriverLeaves(nextLeaves);
+      } catch (error) {
+        console.warn('Data refresh failed:', error);
+      } finally {
+        polling = false;
+      }
+    }
 
     async function initializeData() {
       const live = isSupabaseConfigured();
@@ -261,33 +292,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             loadedFromSupabase = true;
           }
 
-          // Custom sessions are not Supabase Auth tokens, so protected Realtime
-          // subscriptions cannot read these tables. Refresh through our authenticated API.
-          if (isSubscribed) {
-            pollTimer = setInterval(async () => {
-              if (polling || !isSubscribed || document.visibilityState === 'hidden') return;
-              polling = true;
-              try {
-                const [nextProfiles, nextBookings, nextProducts, nextLogs, nextVehicles, nextLeaves] = await Promise.all([
-                  dbFetchProfiles(), dbFetchBookings(), dbFetchProducts(),
-                  dbFetchWorkLogs(), dbFetchVehicles(), dbFetchDriverLeaves(),
-                ]);
-                if (!isSubscribed) return;
-                if (nextProfiles) setProfiles(nextProfiles);
-                if (nextBookings) setBookings(nextBookings);
-                if (nextProducts) setProducts(nextProducts);
-                if (nextLogs) setWorkLogs(nextLogs);
-                if (nextVehicles) setVehicles(nextVehicles);
-                if (nextLeaves) setDriverLeaves(nextLeaves);
-              } catch (error) {
-                console.warn('Data refresh failed:', error);
-              } finally {
-                polling = false;
-              }
-            }, 15000);
-          }
         } catch (err) {
           console.warn('Error connecting to live Supabase, using local fallback:', err);
+        }
+
+        // Custom sessions use the authenticated API rather than Supabase Realtime.
+        if (isSubscribed) {
+          pollTimer = setInterval(refreshData, 5000);
+          document.addEventListener('visibilitychange', refreshData);
+          window.addEventListener('focus', refreshData);
+          window.addEventListener('online', refreshData);
         }
       }
 
@@ -338,6 +352,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       isSubscribed = false;
       if (pollTimer) clearInterval(pollTimer);
+      document.removeEventListener('visibilitychange', refreshData);
+      window.removeEventListener('focus', refreshData);
+      window.removeEventListener('online', refreshData);
     };
   }, []);
 
