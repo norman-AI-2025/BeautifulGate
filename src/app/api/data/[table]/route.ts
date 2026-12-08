@@ -355,7 +355,10 @@ async function reschedule(request: NextRequest, client: NonNullable<ReturnType<t
     client.from('driver_leaves').select('*').eq('status', 'approved'),
     client.from('vehicles').select('*').eq('status', 'maintenance'),
   ]);
-  if (leaves.error || vehicles.error) return fail(502, 'Could not verify availability.');
+  if (leaves.error || vehicles.error) {
+    console.error('Reschedule service availability lookup failed:', leaves.error?.code, vehicles.error?.code);
+    return fail(502, 'Could not verify availability.');
+  }
   if (leaves.data.some(row => (row.date || row.leave_date) === date) ||
       vehicles.data.some(row => !row.maintenance_start_date || (date >= row.maintenance_start_date && date <= (row.maintenance_end_date || row.maintenance_start_date)))) {
     return fail(409, 'Service is unavailable on that date.');
@@ -365,15 +368,19 @@ async function reschedule(request: NextRequest, client: NonNullable<ReturnType<t
   const pageSize = 500;
   for (let offset = 0; ; offset += pageSize) {
     const { data, error } = await client.from('transit_bookings')
-      .select('id,date,appointment_time,assigned_space,rating_feedback,status,updated_at,passenger_id,passenger_name,phone,hospital_name,clinic_department,created_at')
+      .select('id,date,appointment_time,assigned_space,rating_feedback,status,updated_at,passenger_name,phone,hospital_name,clinic_department,created_at')
       .or(filters.join(',')).order('created_at', { ascending: false }).order('id').range(offset, offset + pageSize - 1);
-    if (error) return fail(502, 'Could not verify availability.');
+    if (error) {
+      console.error('Reschedule departure availability lookup failed:', error.code);
+      return fail(502, 'Could not verify availability.');
+    }
     departures.push(...data);
     if (data.length < pageSize) break;
   }
   if (!departures.some(row => row.id === id)) departures.push(booking);
   const services = groupBookingsIntoServices(departures.map(row => ({
     ...row,
+    passenger_id: row.id,
     journey_type: row.rating_feedback?.includes('[journey:return]') ? 'return' : undefined,
     linked_booking_id: linkedId(row.rating_feedback),
   } as TransitBooking)));
@@ -426,6 +433,9 @@ async function reschedule(request: NextRequest, client: NonNullable<ReturnType<t
     trips: trips.map(trip => ({ id: trip.row.id, time: trip.time, version: trip.row.updated_at })),
   });
   if (updateError) {
+    if (updateError.code === 'PGRST202' || updateError.code === '42883') {
+      return fail(503, 'Round-trip rescheduling is not enabled on the database yet.');
+    }
     if (['23505', '23514', '40001'].includes(updateError.code)) {
       return fail(409, 'The trips or assigned seats have changed. Refresh and try again.');
     }
