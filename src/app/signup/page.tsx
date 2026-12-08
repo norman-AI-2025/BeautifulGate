@@ -5,6 +5,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { useApp } from '@/context/AppContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { disabilityLabels, disabilityOptions } from '@/lib/disabilityOptions';
 import { MobilityType, UserRole, BeneficiaryType } from '@/types';
 import { formatPhoneNumber, formatICNumber } from '@/lib/formatters';
 
@@ -22,26 +23,11 @@ export default function SignUpPage() {
   const [mobilityProfile, setMobilityProfile] = useState<MobilityType>('Manual Wheelchair');
   const [beneficiaryType, setBeneficiaryType] = useState<BeneficiaryType>('resident');
   const [errorMsg, setErrorMsg] = useState('');
-
-  const getLocalizedMobilityOption = (m: MobilityType): string => {
-    switch (m) {
-      case 'Manual Wheelchair':
-        return t('profile.mobilityManualWheelchair', 'Manual Wheelchair');
-      case 'Motorized Wheelchair':
-        return t('profile.mobilityMotorizedWheelchair', 'Motorized Wheelchair');
-      case 'Assisted Walk':
-        return t('profile.mobilityAssistedWalk', 'Assisted Walk');
-      case 'None / Escort':
-        return t('profile.mobilityNoneEscort', 'None / Escort');
-      case 'None':
-        return t('profile.mobilityNone', 'None');
-      default:
-        return m;
-    }
-  };
+  const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     if (!fullName.trim() || !email.trim() || !icOrOku.trim()) {
       setErrorMsg('Please complete all required fields.');
       return;
@@ -51,22 +37,29 @@ export default function SignUpPage() {
       return;
     }
 
+    setSubmitting(true);
+    setErrorMsg('');
     try {
-      await Promise.resolve(signup({
+      await signup({
         full_name: fullName.trim(),
         ic_or_oku_number: formatICNumber(icOrOku),
         phone: formatPhoneNumber(phone),
-        email: email.trim(),
+        email: email.trim().toLowerCase(),
         password: password,
         role: role,
         mobility_type: role === 'driver' ? 'None' : mobilityProfile,
         beneficiary_type: role === 'customer' ? beneficiaryType : undefined,
         welfare_number: role === 'customer' && welfareNumber.trim() ? welfareNumber.trim() : undefined,
-      }));
+      });
 
       window.location.assign(role === 'customer' ? '/portal' : '/driver');
-    } catch {
-      setErrorMsg('Failed to create account. Please try again.');
+    } catch (error) {
+      const code = error instanceof Error ? error.message : '';
+      setErrorMsg(code === 'account_exists' ? t('auth.signupAccountExists', 'An account already exists for this email. Sign in or reset your password.')
+        : code === 'already_signed_in' ? t('auth.signupAlreadySignedIn', 'Sign out before creating another account.')
+        : code === 'invalid_registration' ? t('auth.signupInvalid', 'Check your registration details and try again.')
+        : t('auth.signupUnavailable', 'Registration is temporarily unavailable. Please try again.'));
+      setSubmitting(false);
     }
   };
 
@@ -101,7 +94,7 @@ export default function SignUpPage() {
         </p>
 
         {errorMsg && (
-          <div className="mb-4 rounded-xl border border-neutral-300 bg-neutral-50 p-3 text-xs font-semibold text-neutral-900">
+          <div role="alert" className="mb-4 rounded-xl border border-neutral-300 bg-neutral-50 p-3 text-xs font-semibold text-neutral-900">
             {errorMsg}
           </div>
         )}
@@ -271,25 +264,15 @@ export default function SignUpPage() {
               )}
 
               <div>
-                <label className="block text-xs font-semibold text-neutral-700 mb-2">
-                  {t('auth.mobilityCategory', 'Default Mobility Profile')}
+                <label htmlFor="signup-disability" className="mb-1.5 block text-xs font-semibold text-neutral-700">
+                  {t('auth.mobilityCategory', 'Type of disability')}
                 </label>
-                <div className="grid grid-cols-2 gap-2">
-                  {(['Manual Wheelchair', 'Motorized Wheelchair', 'Assisted Walk', 'None / Escort'] as MobilityType[]).map((type) => (
-                    <button
-                      key={type}
-                      type="button"
-                      onClick={() => setMobilityProfile(type)}
-                      className={`p-3 rounded-xl border text-xs font-bold text-left transition-all tap-target ${
-                        mobilityProfile === type
-                          ? 'border-[#F37021] bg-[#F37021] text-white shadow-xs'
-                          : 'border-neutral-200 bg-neutral-50 text-neutral-700 hover:border-neutral-400'
-                      }`}
-                    >
-                      {getLocalizedMobilityOption(type)}
-                    </button>
+                <select id="signup-disability" className="apple-input w-full" required value={mobilityProfile}
+                  onChange={event => setMobilityProfile(event.target.value as MobilityType)}>
+                  {disabilityOptions.map(type => (
+                    <option key={type} value={type}>{t(disabilityLabels[type], type)}</option>
                   ))}
-                </div>
+                </select>
               </div>
             </div>
           )}
@@ -297,6 +280,7 @@ export default function SignUpPage() {
           <div className="pt-3">
             <button
               type="submit"
+              disabled={submitting}
               className="w-full py-3.5 rounded-2xl bg-[#F37021] hover:bg-[#D9530F] text-white font-extrabold text-sm shadow-md transition-all active:scale-[0.99] tap-target"
             >
               {t('auth.createAccount', 'Create Account')}

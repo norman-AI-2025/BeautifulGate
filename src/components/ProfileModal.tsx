@@ -27,6 +27,7 @@ import { Profile, MobilityType, UserRole, BeneficiaryType } from '@/types';
 import { formatPhoneNumber, formatICNumber } from '@/lib/formatters';
 import { useApp } from '@/context/AppContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { disabilityLabels, disabilityOptions } from '@/lib/disabilityOptions';
 
 import { AddressSuggestions } from './AddressSuggestions';
 
@@ -38,18 +39,6 @@ export interface ProfileModalProps {
   mode?: 'edit_self' | 'admin_manage_driver' | 'admin_edit' | 'admin_view';
   onEdit?: () => void;
 }
-
-const MOBILITY_OPTIONS: MobilityType[] = [
-  'Motorized Wheelchair',
-  'Manual Wheelchair',
-  'Assisted Walk',
-  'None',
-  'None / Escort',
-  'Blind',
-  'Deaf and Mute',
-  'Autistic',
-  'Learning Disability',
-];
 
 export const ProfileModal: React.FC<ProfileModalProps> = ({
   isOpen,
@@ -149,27 +138,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     setIsDeleting(false);
     setIsConfirmingDelete(false);
     onClose();
-  };
-
-  const getLocalizedMobilityOption = (m: MobilityType): string => {
-    switch (m) {
-      case 'Manual Wheelchair':
-        return t('profile.mobilityManualWheelchair', 'Manual Wheelchair');
-      case 'Motorized Wheelchair':
-        return t('profile.mobilityMotorizedWheelchair', 'Motorized Wheelchair');
-      case 'Assisted Walk':
-        return t('profile.mobilityAssistedWalk', 'Assisted Walk');
-      case 'None':
-        return t('profile.mobilityNone', 'None');
-      case 'None / Escort':
-        return t('profile.mobilityNoneEscort', 'None / Escort');
-      case 'Blind': return t('profile.disabilityBlind', 'Blind');
-      case 'Deaf and Mute': return t('profile.disabilityDeafMute', 'Deaf and Mute');
-      case 'Autistic': return t('profile.disabilityAutistic', 'Autistic');
-      case 'Learning Disability': return t('profile.disabilityLearning', 'Learning Disability');
-      default:
-        return m;
-    }
   };
 
   const [mounted, setMounted] = useState(false);
@@ -581,8 +549,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   onChange={(e) => setMobilityType(e.target.value as MobilityType)}
                   className="apple-input w-full font-bold disabled:bg-neutral-100 disabled:text-neutral-500 disabled:cursor-not-allowed"
                 >
-                  {MOBILITY_OPTIONS.map((m) => (
-                    <option key={m} value={m}>{getLocalizedMobilityOption(m)}</option>
+                  {disabilityOptions.map((m) => (
+                    <option key={m} value={m}>{t(disabilityLabels[m], m)}</option>
                   ))}
                 </select>
               </div>

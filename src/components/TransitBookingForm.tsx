@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Accessibility, Armchair, Locate } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 import { useLanguage } from '@/context/LanguageContext';
@@ -25,7 +25,9 @@ export function TransitBookingForm({ date, onProgress, onSuccess, forCustomer = 
   const { currentUser, bookings, createBooking, profiles } = useApp();
   const { t } = useLanguage();
   const [trip, setTrip] = useState<'single' | 'round' | null>(null);
-  const [pickupAddress, setPickupAddress] = useState(forCustomer ? '' : currentUser?.pickup_address || currentUser?.address || '');
+  const [pickupOverride, setPickupOverride] = useState<string | null>(null);
+  const [typedPickup, setTypedPickup] = useState({ address: '', count: 0 });
+  const finishedPickup = useRef('');
   const [passengerName, setPassengerName] = useState('');
   const [bookForOthers, setBookForOthers] = useState(false);
   const [relationship, setRelationship] = useState<'' | 'family' | 'friend'>('');
@@ -53,6 +55,31 @@ export function TransitBookingForm({ date, onProgress, onSuccess, forCustomer = 
   const passengerReady = forCustomer
     ? Boolean(nameQuery && (!selectedCustomerId || customer))
     : !bookForOthers || Boolean(nameQuery && relationship);
+
+  const savedProfile = forCustomer ? customer : bookForOthers ? undefined : currentUser;
+  const savedPickup = savedProfile?.pickup_address?.trim() || savedProfile?.address?.trim() || '';
+  const pickupAddress = pickupOverride ?? savedPickup;
+  const animatePickup = Boolean(trip && pickupOverride === null && savedPickup);
+  const pickupCharacters = Array.from(savedPickup);
+  const typedCount = typedPickup.address === savedPickup ? typedPickup.count : 0;
+  const pickupTyping = animatePickup && typedCount < pickupCharacters.length;
+
+  useEffect(() => {
+    if (!animatePickup || finishedPickup.current === savedPickup) return;
+    finishedPickup.current = '';
+    const size = Array.from(savedPickup).length;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const started = performance.now();
+    let frame = 0;
+    function typeAddress(now: number) {
+      const count = reducedMotion ? size : Math.min(size, Math.floor((now - started) / Math.min(24, 750 / size)));
+      setTypedPickup(previous => previous.address === savedPickup && previous.count === count ? previous : { address: savedPickup, count });
+      if (count < size) frame = requestAnimationFrame(typeAddress);
+      else finishedPickup.current = savedPickup;
+    }
+    frame = requestAnimationFrame(typeAddress);
+    return () => cancelAnimationFrame(frame);
+  }, [animatePickup, savedPickup]);
 
   const query = destQuery.trim();
   const destSuggestions = searchResult?.query === query && searchResult.items.length
@@ -225,7 +252,7 @@ export function TransitBookingForm({ date, onProgress, onSuccess, forCustomer = 
             <label className="flex items-center gap-2 text-sm font-semibold">
               <input type="checkbox" checked={bookForOthers} onChange={event => {
                 setBookForOthers(event.target.checked);
-                setPickupAddress(event.target.checked ? '' : currentUser?.pickup_address || currentUser?.address || '');
+                setPickupOverride(null);
                 setConfirmed(false);
                 clearTimes();
               }} />
@@ -255,7 +282,7 @@ export function TransitBookingForm({ date, onProgress, onSuccess, forCustomer = 
                 setPassengerName(event.target.value);
                 if (selectedCustomerId) {
                   setSelectedCustomerId('');
-                  setPickupAddress('');
+                  setPickupOverride(null);
                   setConfirmed(false);
                   clearTimes();
                 }
@@ -268,7 +295,7 @@ export function TransitBookingForm({ date, onProgress, onSuccess, forCustomer = 
                       onClick={() => {
                         setPassengerName(profile.full_name);
                         setSelectedCustomerId(profile.id);
-                        setPickupAddress(profile.pickup_address || profile.address || '');
+                        setPickupOverride(null);
                         setConfirmed(false);
                         clearTimes();
                       }}>
@@ -299,11 +326,12 @@ export function TransitBookingForm({ date, onProgress, onSuccess, forCustomer = 
           <div className="space-y-3 border-t border-neutral-200 pt-4">
             <label id="booking-step-3" tabIndex={-1} htmlFor="booking-pickup" className="block scroll-mt-24 font-bold"><BookingStepLabel step={3}>{t('bookingFlow.pickup', 'Confirm your pickup address')}</BookingStepLabel></label>
             <div className="flex items-start gap-2">
-              <AddressSuggestions inline id="booking-pickup" value={pickupAddress} className={inputClass}
-                onChange={address => { setPickupAddress(address); setConfirmed(false); clearTimes(); }} />
+              <AddressSuggestions inline id="booking-pickup" value={pickupTyping ? pickupCharacters.slice(0, typedCount).join('') : pickupAddress} className={inputClass}
+                onFocus={() => { if (pickupTyping) setPickupOverride(savedPickup); }}
+                onChange={address => { setPickupOverride(address); setConfirmed(false); clearTimes(); }} />
               <button type="button" className={choiceClass} aria-label={t('bookingFlow.locate', 'Use current location')} onClick={() => {
                 navigator.geolocation?.getCurrentPosition(({ coords }) => {
-                  setPickupAddress(`${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)}`);
+                  setPickupOverride(`${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)}`);
                   setConfirmed(false);
                   clearTimes();
                 });
@@ -325,7 +353,7 @@ export function TransitBookingForm({ date, onProgress, onSuccess, forCustomer = 
                 ))}
               </div>
             )}
-            <button type="button" className={choiceClass} disabled={!pickupAddress.trim() || !destQuery.trim() || confirmed} onClick={() => {
+            <button type="button" className={choiceClass} disabled={pickupTyping || !pickupAddress.trim() || !destQuery.trim() || confirmed} onClick={() => {
               setConfirmed(true); setShowDestDropdown(false); setIsLoadingGeo(false);
             }}>
               {confirmed ? t('bookingFlow.confirmed', 'Addresses confirmed') : t('bookingFlow.confirm', 'Confirm addresses')}

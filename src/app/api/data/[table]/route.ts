@@ -199,17 +199,7 @@ export async function POST(request: NextRequest, ctx: Context) {
   if (!rows) return fail(400, 'Invalid data.');
 
   if (table === 'profiles') {
-    if (!user) {
-      if (rows.length !== 1 || !['customer', 'driver'].includes(String(rows[0].role)) ||
-          typeof rows[0].id !== 'string' || typeof rows[0].email !== 'string' ||
-          typeof rows[0].password_hash !== 'string') return fail(403, 'Invalid registration.');
-      const { data: existing } = await client.from('profiles').select('id')
-        .eq('email', rows[0].email).maybeSingle();
-      if (existing) return fail(409, 'Account already exists.');
-      const profile = { ...rows[0], role: rows[0].role,
-        is_approved: rows[0].role === 'customer', password_hash: rows[0].password_hash };
-      return forward(request, table, profile, undefined, true);
-    }
+    if (!user) return fail(401, 'Sign in required.');
     if (user.role === 'admin') return forward(request, table, rows.length === 1 ? rows[0] : rows);
     if (rows.length !== 1 || rows[0].id !== user.id) return fail(403, 'Not your profile.');
     const selfEditable = [

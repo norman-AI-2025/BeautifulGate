@@ -136,18 +136,6 @@ const STORAGE_KEYS = {
   PRODUCTS: 'bg_card_products_v2',
 };
 
-// Safe client-side password hash helper
-export function hashPassword(pwd: string): string {
-  if (!pwd) return '';
-  let hash = 0;
-  for (let i = 0; i < pwd.length; i++) {
-    const char = pwd.charCodeAt(i);
-    hash = ((hash << 5) - hash) + char;
-    hash |= 0;
-  }
-  return 'bg_' + Math.abs(hash).toString(16);
-}
-
 // Default vehicle specification when not assigned
 const DEFAULT_VEHICLE: VehicleSpec = {
   plate: 'WVV 4108',
@@ -554,55 +542,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     welfare_number?: string;
     password?: string;
   }): Promise<Profile> => {
-    // If staff/driver signs up, they require administrator approval before active duty
-    const isStaffOrDriver = userData.role === 'driver' || userData.role === 'admin';
-    const passwordHash = userData.password ? hashPassword(userData.password) : undefined;
-
-    const newProfile: Profile = {
-      id: `user-${Date.now()}`,
-      full_name: userData.full_name,
-      ic_or_oku_number: formatICNumber(userData.ic_or_oku_number),
-      phone: formatPhoneNumber(userData.phone),
-      email: userData.email,
-      role: userData.role,
-      mobility_type: userData.mobility_type,
-      beneficiary_type: userData.role === 'customer' ? (userData.beneficiary_type || 'resident') : undefined,
-      welfare_number: userData.welfare_number ? userData.welfare_number.trim() : undefined,
-      password_hash: passwordHash,
-      is_approved: isStaffOrDriver ? false : true,
-      driver_status: userData.role === 'driver' ? 'standby' : undefined,
-    };
-    const updated = [...profiles, newProfile];
-    setProfiles(updated);
-    try {
-      localStorage.setItem(STORAGE_KEYS.PROFILES, JSON.stringify(updated));
-    } catch (e) {
-      console.warn(e);
-    }
-
-    // Persist to Supabase if configured
-    if (!(await dbUpsertProfile(newProfile))) {
-      throw new Error('Account could not be saved.');
-    }
-
-    // Establish secure session cookie for Next.js middleware and API routes
-    if (userData.password) {
-      try {
-        const response = await fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: userData.email, password: userData.password }),
-        });
-        if (!response.ok) throw new Error('Account was created, but sign-in failed.');
-      } catch (err) {
-        console.warn('Auto-session signin on signup error:', err);
-        throw err;
-      }
-    }
-
-    saveCurrentUser(newProfile);
-    return newProfile;
-  }, [profiles, saveCurrentUser]);
+    const response = await fetch('/api/auth/signup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(userData),
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result?.user) throw new Error(result?.error || 'signup_unavailable');
+    const user: Profile = result.user;
+    setProfiles(previous => [...previous.filter(profile => profile.id !== user.id), user]);
+    saveCurrentUser(user);
+    return user;
+  }, [saveCurrentUser]);
 
   // Update profile details and/or avatar photo
   const updateProfile = useCallback(async (profileId: string, updates: Partial<Profile>) => {
