@@ -7,7 +7,7 @@ export interface SessionUser {
   id: string;
   email: string;
   full_name: string;
-  role: 'customer' | 'driver' | 'admin';
+  role: import('@/types').UserRole;
   exp: number; // Unix timestamp in seconds
 }
 

@@ -24,6 +24,7 @@ import { groupBookingsIntoServices } from '@/lib/transitService';
 import { getTransitStageIndex, TRANSIT_STAGES } from '@/lib/transitStages';
 import { WeeklyTimetable } from '@/components/WeeklyTimetable';
 import { TransitBookingForm } from '@/components/TransitBookingForm';
+import { TransitReschedule } from '@/components/TransitReschedule';
 
 export default function AdminDispatchPage() {
   const { 
@@ -541,6 +542,14 @@ export default function AdminDispatchPage() {
                         <tr className="bg-neutral-50/80">
                           <td colSpan={4} className="p-4 sm:p-5 border-t border-neutral-200">
                             <div className="rounded-2xl border border-neutral-200 bg-white p-5 space-y-4 shadow-xs">
+                              <div className="grid gap-3 sm:grid-cols-2">
+                                {[outbound, ...(returnLeg ? [returnLeg] : [])].filter(leg => leg.status === 'pending' || leg.status === 'approved').map(leg => (
+                                  <section key={leg.id} className="space-y-2">
+                                    <p className="text-sm font-semibold">{leg === returnLeg ? t('admin.returnTrip', 'Return trip') : t('admin.goTrip', 'Outbound trip')}</p>
+                                    <TransitReschedule booking={leg} />
+                                  </section>
+                                ))}
+                              </div>
                               <div className="flex items-center justify-between pb-3 border-b border-neutral-100">
                                 <div className="flex items-center gap-2">
                                   <span className="text-xs font-bold uppercase tracking-wider text-neutral-900">

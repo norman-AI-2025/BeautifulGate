@@ -27,6 +27,8 @@ export function TransitBookingForm({ date, onProgress, onSuccess, forCustomer = 
   const [trip, setTrip] = useState<'single' | 'round' | null>(null);
   const [pickupAddress, setPickupAddress] = useState(forCustomer ? '' : currentUser?.pickup_address || currentUser?.address || '');
   const [passengerName, setPassengerName] = useState('');
+  const [bookForOthers, setBookForOthers] = useState(false);
+  const [relationship, setRelationship] = useState<'' | 'family' | 'friend'>('');
   const [selectedCustomerId, setSelectedCustomerId] = useState('');
   const [destQuery, setDestQuery] = useState('');
   const [searchResult, setSearchResult] = useState<{ query: string; items: GeocodeItem[] }>();
@@ -48,7 +50,9 @@ export function TransitBookingForm({ date, onProgress, onSuccess, forCustomer = 
     ? profiles.filter(profile => profile.role === 'customer' &&
       profile.full_name.toLowerCase().includes(nameQuery.toLowerCase())).slice(0, 6)
     : [];
-  const passengerReady = !forCustomer || Boolean(nameQuery && (!selectedCustomerId || customer));
+  const passengerReady = forCustomer
+    ? Boolean(nameQuery && (!selectedCustomerId || customer))
+    : !bookForOthers || Boolean(nameQuery && relationship);
 
   const query = destQuery.trim();
   const destSuggestions = searchResult?.query === query && searchResult.items.length
@@ -193,7 +197,8 @@ export function TransitBookingForm({ date, onProgress, onSuccess, forCustomer = 
         hospital_name: pickup,
         clinic_department: 'Return: Destination → Home',
         mobility_type: mobilityType,
-      } : undefined, forCustomer ? (customer ? { customerId: customer.id } : { name: nameQuery }) : undefined);
+      } : undefined, forCustomer ? (customer ? { customerId: customer.id } : { name: nameQuery })
+        : bookForOthers && relationship ? { name: nameQuery, relationship } : undefined);
       onSuccess(booking.id);
     } catch {
       setError(t('bookingFlow.failed', 'Could not submit the booking. Please try again.'));
@@ -215,6 +220,33 @@ export function TransitBookingForm({ date, onProgress, onSuccess, forCustomer = 
   return (
     <form onSubmit={submit}>
       <fieldset disabled={submitting} className="space-y-5">
+        {!forCustomer && (
+          <div className="space-y-2">
+            <label className="flex items-center gap-2 text-sm font-semibold">
+              <input type="checkbox" checked={bookForOthers} onChange={event => {
+                setBookForOthers(event.target.checked);
+                setPickupAddress(event.target.checked ? '' : currentUser?.pickup_address || currentUser?.address || '');
+                setConfirmed(false);
+                clearTimes();
+              }} />
+              {t('bookingFlow.bookForOthers', 'Book for others')}
+            </label>
+            {bookForOthers && <div className="grid gap-2 sm:grid-cols-2">
+              <label className="text-sm font-semibold">
+                {t('bookingFlow.passengerName', 'Passenger name')}
+                <input required className={inputClass} value={passengerName} onChange={event => setPassengerName(event.target.value)} />
+              </label>
+              <label className="text-sm font-semibold">
+                {t('bookingFlow.relationship', 'Relationship')}
+                <select required className={inputClass} value={relationship} onChange={event => setRelationship(event.target.value as typeof relationship)}>
+                  <option value="">—</option>
+                  <option value="family">{t('bookingFlow.familyMembers', 'Family members')}</option>
+                  <option value="friend">{t('bookingFlow.friends', 'Friends')}</option>
+                </select>
+              </label>
+            </div>}
+          </div>
+        )}
         {forCustomer && (
           <div className="space-y-2">
             <label htmlFor="booking-passenger" className="block font-bold">{t('bookingFlow.customerName', 'Customer name')}</label>

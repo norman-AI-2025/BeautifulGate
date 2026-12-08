@@ -76,7 +76,7 @@ export const Header: React.FC = () => {
                   {currentUser.role !== 'customer' && currentUser.role !== 'driver' && (
                     <div className="flex items-center justify-end gap-1.5 mt-0.5">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">
-                        {t('nav.supervisorRole', 'Supervisor')}
+                        {currentUser.role === 'officer' ? t('bookingFlow.officerRole', 'Officer') : t('nav.supervisorRole', 'Supervisor')}
                       </span>
                       <span className="text-neutral-300">•</span>
                       <span className="text-[10px] font-mono text-neutral-500">

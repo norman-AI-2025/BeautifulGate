@@ -275,6 +275,8 @@ export async function dbFetchBookings(signal?: AbortSignal, bookingId?: string):
     return {
       id: row.id,
       passenger_id: row.passenger_id || row.id,
+      booked_by: row.booked_by,
+      passenger_relationship: row.passenger_relationship,
       passenger_name: row.passenger_name,
       oku_id: formatICNumber(row.oku_id),
       phone: formatPhoneNumber(row.phone),
@@ -325,6 +327,7 @@ function bookingInsertPayload(booking: TransitBooking) {
 
   return {
     id: booking.id,
+    ...(booking.passenger_relationship ? { passenger_relationship: booking.passenger_relationship } : {}),
     passenger_name: booking.passenger_name,
     oku_id: formatICNumber(booking.oku_id),
     phone: formatPhoneNumber(booking.phone),

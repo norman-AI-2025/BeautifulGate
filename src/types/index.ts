@@ -1,4 +1,4 @@
-export type UserRole = 'customer' | 'driver' | 'admin';
+export type UserRole = 'customer' | 'driver' | 'admin' | 'officer';
 
 export type MobilityType = 
   | 'Motorized Wheelchair' 
@@ -96,6 +96,8 @@ export interface Profile {
 }
 
 export interface TransitBooking {
+  booked_by?: string;
+  passenger_relationship?: 'family' | 'friend';
   id: string;
   passenger_id: string;
   passenger_name: string;

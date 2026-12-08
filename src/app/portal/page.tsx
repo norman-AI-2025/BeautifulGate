@@ -8,6 +8,8 @@ import { useLanguage } from '@/context/LanguageContext';
 import { BookingProgress } from '@/components/BookingProgress';
 import { WeeklyTimetable } from '@/components/WeeklyTimetable';
 import { TransitBookingForm } from '@/components/TransitBookingForm';
+import { TransitReschedule } from '@/components/TransitReschedule';
+import { RequiredTransitAddresses } from '@/components/RequiredTransitAddresses';
 import { LinearStageIndicator } from '@/components/LinearStageIndicator';
 import { ServiceRatingCard } from '@/components/ServiceRatingCard';
 import { TransitDonationModal } from '@/components/TransitDonationModal';
@@ -54,7 +56,9 @@ export default function MobileArtisanPortalPage() {
   // - 'resident' and 'daycare': access both van bookings and workshop income tracking
   // - 'non_resident': ONLY access booking van function
   const beneficiaryType = currentUser?.beneficiary_type || 'resident';
-  const canAccessIncome = beneficiaryType === 'resident' || beneficiaryType === 'daycare';
+  const isOfficer = currentUser?.role === 'officer';
+  const canAccessIncome = !isOfficer && (beneficiaryType === 'resident' || beneficiaryType === 'daycare');
+  const [bookForCustomer, setBookForCustomer] = useState(false);
 
   // Main Tabs: "transit" | "earnings"
   const [mainTab, setMainTab] = useState<'transit' | 'earnings'>('transit');
@@ -76,7 +80,7 @@ export default function MobileArtisanPortalPage() {
   // User's specific bookings
   const userBookings = useMemo(() => {
     return bookings.filter(b => 
-      currentUser ? (b.passenger_id === currentUser.id || b.passenger_name === currentUser.full_name) : true
+      currentUser ? (b.booked_by === currentUser.id || b.passenger_id === currentUser.id || b.passenger_name === currentUser.full_name) : true
     );
   }, [bookings, currentUser]);
 
@@ -282,6 +286,8 @@ export default function MobileArtisanPortalPage() {
 
   return (
     <div className="beneficiary-portal min-h-screen bg-[#f8fafc] text-neutral-900 pb-28">
+      {['customer', 'officer'].includes(currentUser.role) && (!currentUser.address?.trim() || !currentUser.pickup_address?.trim()) &&
+        <RequiredTransitAddresses key={currentUser.id} profile={currentUser} />}
       {canAccessIncome && (
         <nav aria-label={t('nav.portal', 'Beneficiary Portal')} className="mx-auto max-w-2xl px-4 pt-4">
           <div className="inline-flex rounded-full border border-neutral-200 bg-white p-1">
@@ -448,9 +454,14 @@ export default function MobileArtisanPortalPage() {
             {/* ----------------- SUB-VIEW 1: BOOK A SERVICE ----------------- */}
             {transitTab === 'book' && (
               <div className="space-y-4">
+                {isOfficer && <label className="flex items-center gap-2 rounded-xl border bg-white p-3 text-sm font-semibold">
+                  <input type="checkbox" checked={bookForCustomer} onChange={event => setBookForCustomer(event.target.checked)} />
+                  {t('bookingFlow.bookForCustomer', 'Book for a customer')}
+                </label>}
                 <WeeklyTimetable>
                   {(date, _legacyDate, onProgress) => (
-                    <TransitBookingForm key={date} date={date} onProgress={onProgress} onSuccess={handleBookingSuccess} />
+                    <TransitBookingForm key={`${date}:${bookForCustomer}`} date={date}
+                      forCustomer={isOfficer && bookForCustomer} onProgress={onProgress} onSuccess={handleBookingSuccess} />
                   )}
                 </WeeklyTimetable>
               </div>
@@ -459,6 +470,16 @@ export default function MobileArtisanPortalPage() {
             {/* ----------------- SUB-VIEW 2: BOOKING STATUS ----------------- */}
             {transitTab === 'status' && (
               <div className="space-y-4">
+                {isOfficer && <section className="space-y-3 rounded-2xl border bg-white p-4">
+                  <h2 className="font-bold">{t('bookingFlow.editSchedule', 'Edit date and time')}</h2>
+                  {bookings.filter(booking => booking.status === 'pending' || booking.status === 'approved').map(booking => (
+                    <article key={booking.id} className="space-y-2 border-t pt-3">
+                      <p className="font-semibold">{booking.passenger_name} · {booking.date} · {booking.appointment_time}</p>
+                      <p className="text-sm">{booking.pickup_address} → {booking.hospital_name}</p>
+                      <TransitReschedule booking={booking} />
+                    </article>
+                  ))}
+                </section>}
                 {pickupInProgress && renderService(pickupInProgress)}
                 {activeServices.filter(service => service.id !== pickupServiceId).map(renderService)}
                 {pendingServices.map(renderService)}

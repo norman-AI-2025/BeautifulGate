@@ -16,6 +16,16 @@ export const LANGUAGE_OPTIONS: LanguageOption[] = [
 export const translations = {
   en: {
     bookingFlow: {
+      bookForOthers: 'Book for others',
+      passengerName: 'Passenger name',
+      relationship: 'Relationship',
+      familyMembers: 'Family members',
+      friends: 'Friends',
+      bookForCustomer: 'Book for a customer',
+      editSchedule: 'Edit date and time',
+      scheduleSaved: 'Schedule updated.',
+      saveAddresses: 'Save your home and pickup addresses',
+      officerRole: 'Officer',
       pickupLabel: 'Pickup address',
       stepDate: 'Date',
       stepTrip: 'Trip',
@@ -940,6 +950,16 @@ export const translations = {
 
   zh: {
     bookingFlow: {
+      bookForOthers: '为他人预约',
+      passengerName: '乘客姓名',
+      relationship: '关系',
+      familyMembers: '家庭成员',
+      friends: '朋友',
+      bookForCustomer: '为客户预约',
+      editSchedule: '修改日期和时间',
+      scheduleSaved: '行程时间已更新。',
+      saveAddresses: '保存您的住址和上车地址',
+      officerRole: '工作人员',
       pickupLabel: '上车地址',
       stepDate: '日期',
       stepTrip: '行程',
@@ -1864,6 +1884,16 @@ export const translations = {
 
   ms: {
     bookingFlow: {
+      bookForOthers: 'Tempah untuk orang lain',
+      passengerName: 'Nama penumpang',
+      relationship: 'Hubungan',
+      familyMembers: 'Ahli keluarga',
+      friends: 'Rakan',
+      bookForCustomer: 'Tempah untuk pelanggan',
+      editSchedule: 'Edit tarikh dan masa',
+      scheduleSaved: 'Jadual dikemas kini.',
+      saveAddresses: 'Simpan alamat rumah dan lokasi pengambilan anda',
+      officerRole: 'Pegawai',
       pickupLabel: 'Alamat jemputan',
       stepDate: 'Tarikh',
       stepTrip: 'Perjalanan',

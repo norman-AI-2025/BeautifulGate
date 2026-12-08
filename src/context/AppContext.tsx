@@ -61,7 +61,7 @@ type BookingInput = {
   linked_booking_id?: string;
 };
 
-type AdminBookingPassenger = { customerId: string } | { name: string };
+type AdminBookingPassenger = { customerId: string } | { name: string; relationship?: 'family' | 'friend' };
 
 interface AppContextType {
   currentUser: Profile | null;
@@ -950,7 +950,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Create Transit Booking
   const createBooking = useCallback(async (data: BookingInput, returnData?: BookingInput, passenger?: AdminBookingPassenger): Promise<TransitBooking> => {
-    if (passenger && currentUser?.role !== 'admin') throw new Error('Only administrators can book for another passenger.');
+    const relationship = passenger && 'name' in passenger ? passenger.relationship : undefined;
+    if (passenger && !relationship && currentUser?.role !== 'admin' && currentUser?.role !== 'officer') {
+      throw new Error('Select a relationship to book for another passenger.');
+    }
     const customer = passenger && 'customerId' in passenger
       ? profiles.find(profile => profile.role === 'customer' && profile.id === passenger.customerId)
       : null;
@@ -967,9 +970,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const buildBooking = (data: BookingInput): TransitBooking => ({
       id: `bk-${crypto.randomUUID()}`,
       passenger_id: passenger ? customer?.id || 'guest' : currentUser?.id || 'guest',
+      booked_by: currentUser?.id,
+      passenger_relationship: relationship,
       passenger_name: passenger ? customer?.full_name || manualName : data.passenger_name || currentUser?.full_name || 'Passenger',
-      oku_id: formatICNumber(passenger ? customer?.ic_or_oku_number || '' : data.oku_id || currentUser?.ic_or_oku_number || ''),
-      phone: formatPhoneNumber(passenger ? customer?.phone || '' : data.phone || currentUser?.phone || ''),
+      oku_id: formatICNumber(passenger ? customer?.ic_or_oku_number || (relationship ? currentUser?.ic_or_oku_number : '') || '' : data.oku_id || currentUser?.ic_or_oku_number || ''),
+      phone: formatPhoneNumber(passenger ? customer?.phone || (relationship ? currentUser?.phone : '') || '' : data.phone || currentUser?.phone || ''),
       pickup_address: data.pickup_address,
       hospital_name: data.hospital_name,
       clinic_department: data.clinic_department || 'General Outpatient / Clinic',

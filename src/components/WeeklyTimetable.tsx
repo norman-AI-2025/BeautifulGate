@@ -23,6 +23,9 @@ interface WeeklyTimetableProps {
 }
 
 export const TIME_SLOTS_TABLE = [
+  '06:30 am - 07:00 am',
+  '07:00 am - 07:30 am',
+  '07:30 am - 08:00 am',
   '08:00 am - 08:30 am',
   '08:30 am - 09:00 am',
   '09:00 am - 09:30 am',

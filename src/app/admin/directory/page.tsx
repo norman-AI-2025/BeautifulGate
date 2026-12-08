@@ -521,6 +521,8 @@ export default function AdminDirectoryPage() {
                             ? t('auth.beneficiaryRole', 'Beneficiary')
                             : isDriver
                             ? t('auth.driverStaffRole', 'Driver')
+                            : p.role === 'officer'
+                            ? t('bookingFlow.officerRole', 'Officer')
                             : t('nav.supervisorRole', 'Supervisor')}
                         </span>
                         {p.role === 'customer' && (

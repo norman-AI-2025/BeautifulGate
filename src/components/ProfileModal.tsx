@@ -270,6 +270,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     ? t('auth.beneficiaryRole', 'Beneficiary')
     : profile.role === 'driver'
     ? t('auth.driverStaffRole', 'Driver')
+    : profile.role === 'officer'
+    ? t('bookingFlow.officerRole', 'Officer')
     : t('nav.supervisorRole', 'Supervisor');
 
   const modalContent = (
