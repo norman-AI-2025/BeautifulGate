@@ -29,18 +29,18 @@ export default function SignUpPage() {
     e.preventDefault();
     if (submitting) return;
     if (!fullName.trim() || !email.trim() || !icOrOku.trim()) {
-      setErrorMsg('Please complete all required fields.');
+      setErrorMsg(t('auth.signupRequired'));
       return;
     }
     if (role === 'customer' && beneficiaryType !== 'non_resident' && !welfareNumber.trim()) {
-      setErrorMsg('Please enter your Welfare Number (JKM).');
+      setErrorMsg(t('auth.signupWelfareRequired'));
       return;
     }
 
     setSubmitting(true);
     setErrorMsg('');
     try {
-      await signup({
+      const user = await signup({
         full_name: fullName.trim(),
         ic_or_oku_number: formatICNumber(icOrOku),
         phone: formatPhoneNumber(phone),
@@ -52,13 +52,13 @@ export default function SignUpPage() {
         welfare_number: role === 'customer' && welfareNumber.trim() ? welfareNumber.trim() : undefined,
       });
 
-      window.location.assign(role === 'customer' ? '/portal' : '/driver');
+      window.location.assign(user.role === 'driver' ? '/driver' : '/portal');
     } catch (error) {
       const code = error instanceof Error ? error.message : '';
-      setErrorMsg(code === 'account_exists' ? t('auth.signupAccountExists', 'An account already exists for this email. Sign in or reset your password.')
-        : code === 'already_signed_in' ? t('auth.signupAlreadySignedIn', 'Sign out before creating another account.')
-        : code === 'invalid_registration' ? t('auth.signupInvalid', 'Check your registration details and try again.')
-        : t('auth.signupUnavailable', 'Registration is temporarily unavailable. Please try again.'));
+      setErrorMsg(code === 'account_exists' ? t('auth.signupAccountExists')
+        : code === 'already_signed_in' ? t('auth.signupAlreadySignedIn')
+        : code === 'invalid_registration' ? t('auth.signupInvalid')
+        : t('auth.signupUnavailable'));
       setSubmitting(false);
     }
   };
@@ -92,12 +92,6 @@ export default function SignUpPage() {
         <p className="text-xs text-neutral-500 mt-1 mb-6">
           {t('auth.doorToDoorDesc', 'Register for door-to-door accessible hospital transit & artisan workshop craft opportunities.')}
         </p>
-
-        {errorMsg && (
-          <div role="alert" className="mb-4 rounded-xl border border-neutral-300 bg-neutral-50 p-3 text-xs font-semibold text-neutral-900">
-            {errorMsg}
-          </div>
-        )}
 
         {/* Segmented Registration Selector */}
         <div className="mb-6">
@@ -138,10 +132,11 @@ export default function SignUpPage() {
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-neutral-700 mb-1.5">
+              <label htmlFor="signup-name" className="block text-xs font-semibold text-neutral-700 mb-1.5">
                 {t('auth.fullName', 'Full Legal Name')}
               </label>
               <input
+                id="signup-name"
                 type="text"
                 required
                 value={fullName}
@@ -151,10 +146,11 @@ export default function SignUpPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-neutral-700 mb-1.5">
+              <label htmlFor="signup-ic" className="block text-xs font-semibold text-neutral-700 mb-1.5">
                 {t('auth.malaysianIc', 'Malaysian IC')}
               </label>
               <input
+                id="signup-ic"
                 type="text"
                 required
                 value={icOrOku}
@@ -168,10 +164,11 @@ export default function SignUpPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-neutral-700 mb-1.5">
+              <label htmlFor="signup-phone" className="block text-xs font-semibold text-neutral-700 mb-1.5">
                 {t('auth.phone', 'Mobile Phone Number')}
               </label>
               <input
+                id="signup-phone"
                 type="tel"
                 required
                 value={phone}
@@ -182,10 +179,11 @@ export default function SignUpPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-neutral-700 mb-1.5">
+              <label htmlFor="signup-email" className="block text-xs font-semibold text-neutral-700 mb-1.5">
                 {t('auth.email', 'Email Address')}
               </label>
               <input
+                id="signup-email"
                 type="email"
                 required
                 value={email}
@@ -197,10 +195,11 @@ export default function SignUpPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-neutral-700 mb-1.5">
+            <label htmlFor="signup-password" className="block text-xs font-semibold text-neutral-700 mb-1.5">
               {t('auth.password', 'Account Password')}
             </label>
             <input
+              id="signup-password"
               type="password"
               required
               value={password}
@@ -246,10 +245,11 @@ export default function SignUpPage() {
 
               {beneficiaryType !== 'non_resident' && (
                 <div>
-                  <label className="block text-xs font-semibold text-neutral-700 mb-1.5">
+                  <label htmlFor="signup-welfare" className="block text-xs font-semibold text-neutral-700 mb-1.5">
                     {t('profile.welfareNumber', 'Welfare Number (JKM)')} <span className="text-[#F37021] font-bold">*</span>
                   </label>
                   <input
+                    id="signup-welfare"
                     type="text"
                     required
                     value={welfareNumber}
@@ -278,12 +278,17 @@ export default function SignUpPage() {
           )}
 
           <div className="pt-3">
+            {errorMsg && (
+              <p role="alert" className="mb-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+                {errorMsg}
+              </p>
+            )}
             <button
               type="submit"
               disabled={submitting}
               className="w-full py-3.5 rounded-2xl bg-[#F37021] hover:bg-[#D9530F] text-white font-extrabold text-sm shadow-md transition-all active:scale-[0.99] tap-target"
             >
-              {t('auth.createAccount', 'Create Account')}
+              {submitting ? t('auth.signupSubmitting') : t('auth.createAccount', 'Create Account')}
             </button>
           </div>
         </form>

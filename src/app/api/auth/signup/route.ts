@@ -26,12 +26,18 @@ export async function POST(request: NextRequest) {
         !['resident', 'daycare', 'non_resident'].includes(beneficiaryType) ||
         (beneficiaryType !== 'non_resident' && !welfare)))) return fail(400, 'invalid_registration');
 
-  const db = getServerSupabase();
-  if (!db) return fail(503, 'signup_unavailable');
   try {
+    const db = getServerSupabase();
+    if (!db) {
+      console.error('Registration database client is not configured.');
+      return fail(503, 'signup_unavailable');
+    }
     const escaped = email.replace(/[\\%_]/g, '\\$&');
     const existing = await db.from('profiles').select('id').ilike('email', escaped).limit(1).maybeSingle();
-    if (existing.error) return fail(503, 'signup_unavailable');
+    if (existing.error) {
+      console.error('Registration profile lookup failed:', existing.error.code || existing.status);
+      return fail(503, 'signup_unavailable');
+    }
     if (existing.data) return fail(409, 'account_exists');
 
     const user = {
@@ -56,7 +62,9 @@ export async function POST(request: NextRequest) {
       path: '/', maxAge: 7 * 24 * 60 * 60,
     });
     return response;
-  } catch {
+  } catch (error) {
+    // Avoid logging registration details or credential values.
+    console.error('Registration request failed:', error instanceof Error ? error.name : 'unknown error');
     return fail(503, 'signup_unavailable');
   }
 }
