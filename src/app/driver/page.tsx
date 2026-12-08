@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import Image from 'next/image';
 import { useApp } from '@/context/AppContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { AuthLoadingScreen } from '@/components/AuthLoadingScreen';
 import { 
   Phone, 
   MessageSquare, 
@@ -536,14 +537,7 @@ export default function DriverPage() {
 
   // Block rendering dashboard if not authenticated or not driver/admin
   if (!isLoaded || !currentUser || (currentUser.role !== 'driver' && currentUser.role !== 'admin')) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-neutral-900 text-white">
-        <div className="flex flex-col items-center gap-3">
-          <div className="h-8 w-8 border-2 border-orange-500 border-t-transparent rounded-full animate-spin" />
-          <p className="text-xs font-bold text-neutral-400">Verifying driver credentials...</p>
-        </div>
-      </div>
-    );
+    return <AuthLoadingScreen />;
   }
 
   return (

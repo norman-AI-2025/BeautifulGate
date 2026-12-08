@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { useApp } from '@/context/AppContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { AuthLoadingScreen } from '@/components/AuthLoadingScreen';
 import { BookingProgress } from '@/components/BookingProgress';
 import { WeeklyTimetable } from '@/components/WeeklyTimetable';
 import { TransitBookingForm } from '@/components/TransitBookingForm';
@@ -274,14 +275,7 @@ export default function MobileArtisanPortalPage() {
 
   // Block rendering dashboard if not authenticated
   if (!isLoaded || !currentUser) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-neutral-100">
-        <div className="flex flex-col items-center gap-3">
-          <div className="h-8 w-8 border-2 border-[#F37021] border-t-transparent rounded-full animate-spin" />
-          <p className="text-xs font-bold text-neutral-600">Loading portal session...</p>
-        </div>
-      </div>
-    );
+    return <AuthLoadingScreen />;
   }
 
   return (

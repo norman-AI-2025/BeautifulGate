@@ -5,6 +5,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { useApp } from '@/context/AppContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { AuthLoadingOverlay } from '@/components/AuthLoadingScreen';
 import { disabilityLabels, disabilityOptions } from '@/lib/disabilityOptions';
 import { MobilityType, UserRole, BeneficiaryType } from '@/types';
 import { formatPhoneNumber, formatICNumber } from '@/lib/formatters';
@@ -65,6 +66,7 @@ export default function SignUpPage() {
 
   return (
     <div className="min-h-screen bg-neutral-100/60 flex flex-col justify-center items-center px-4 py-12 relative">
+      {submitting && <AuthLoadingOverlay phase="signupSubmitting" />}
       {/* Brand Header */}
       <div className="mb-6 text-center">
         <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-2xl bg-white border border-neutral-200 shadow-xs p-2.5 mb-3">

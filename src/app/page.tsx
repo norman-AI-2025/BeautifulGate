@@ -3,6 +3,7 @@
 import React, { useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import serembanVanPhoto from '../../public/images/seremban-van.png';
 import { useRouter } from 'next/navigation';
 import { useApp } from '@/context/AppContext';
 import { useLanguage } from '@/context/LanguageContext';
@@ -37,11 +38,32 @@ export default function HomePage() {
 
   // Find active vehicle directly from database
   const activeVehicle = vehicles?.find(v => v.status === 'active') || vehicles?.[0];
+  const fleetPhoto = activeVehicle?.image_url;
+  const vanPhoto = fleetPhoto && fleetPhoto !== '/images/toyota-hiace-van.jpg'
+    ? fleetPhoto
+    : serembanVanPhoto;
 
   // Find assigned driver profile and rating from database
   const driverProfile = profiles.find(p => p.role === 'driver');
   const vehiclePlate = activeVehicle?.plate || driverProfile?.assigned_vehicle_plate || 'NDC 9751';
   const driverName = driverProfile?.full_name || 'Wong Kok Fu';
+  const vehicleModel = activeVehicle?.model;
+  const model = !vehicleModel || vehicleModel === 'HiAce High-Roof Commuter'
+    ? t('home.vehicleModel')
+    : vehicleModel === 'HiAce Commuter'
+      ? `${activeVehicle?.brand || 'Toyota'} ${t('home.specDefaultModel')}`
+      : `${activeVehicle?.brand || 'Toyota'} ${vehicleModel}`;
+  const color = !activeVehicle?.color || activeVehicle.color === 'Pearl White'
+    ? t('home.specWhite') : activeVehicle.color;
+  const standardSeats = '7 Passengers (Row 1: Driver + 1 Pax | Row 2: 4 Regular Seats | Row 3: 2 Wheelchair Bays)';
+  const seats = !activeVehicle?.seats || activeVehicle.seats === standardSeats
+    ? t('home.specSeats') : activeVehicle.seats;
+  const notes = activeVehicle?.notes;
+  const equipment = !notes || notes === 'Fitted with rear hydraulic boarding lift and floor clamps'
+    || notes === 'Fitted with heavy-duty wheelchair lock-down floor clamps and rear hydraulic boarding lift.'
+    ? t('home.specEquipment') : notes;
+  const vehicleStatus = t(activeVehicle?.status === 'maintenance' ? 'home.specMaintenance'
+    : activeVehicle?.status === 'standby' ? 'home.specStandby' : 'home.specActive');
   const driverRating = getDriverRating(driverName);
 
   // If user is already logged in, show clean transition while redirecting
@@ -117,7 +139,7 @@ export default function HomePage() {
               {/* Van Image Container with Plate Badge */}
               <div className="relative h-56 sm:h-64 w-full rounded-xl overflow-hidden border border-neutral-200 group bg-neutral-100">
                 <Image
-                  src={activeVehicle?.image_url || '/images/toyota-hiace-van.jpg'}
+                  src={vanPhoto}
                   alt={activeVehicle?.brand ? `${activeVehicle.brand} ${activeVehicle.model}` : 'Toyota HiAce Commuter Van'}
                   fill
                   sizes="(max-width: 1024px) 100vw, 42vw"
@@ -145,7 +167,7 @@ export default function HomePage() {
                       : 'text-neutral-700 bg-neutral-100/90 border-neutral-200'
                   }`}>
                     <CheckCircle2 className="h-3 w-3" />
-                    {activeVehicle?.status ? activeVehicle.status.toUpperCase() : 'ACTIVE'}
+                    {vehicleStatus}
                   </span>
                 </div>
               </div>
@@ -205,54 +227,54 @@ export default function HomePage() {
                     ? 'bg-amber-50 text-amber-800 border-amber-200'
                     : 'bg-neutral-100 text-neutral-700 border-neutral-200'
                 }`}>
-                  {activeVehicle?.status || 'Active'}
+                  {vehicleStatus}
                 </span>
               </div>
 
               <h3 className="text-xl sm:text-2xl font-bold tracking-tight text-neutral-900">
-                {activeVehicle?.brand ? `${activeVehicle.brand} ${activeVehicle.model}` : 'Toyota HiAce High-Roof Commuter'}
+                {model}
               </h3>
               
               <p className="text-xs text-neutral-600 leading-relaxed">
-                {activeVehicle?.color ? `${activeVehicle.color} · ` : ''}
-                Plate {vehiclePlate}. {activeVehicle?.notes || 'Fitted with heavy-duty wheelchair lock-down floor clamps and rear hydraulic boarding lift.'}
+                {activeVehicle?.color ? `${color} · ` : ''}
+                {t('home.specPlateIntro').replace('{plate}', vehiclePlate)} {equipment}
               </p>
 
               {/* Dynamic Database Technical Spec List */}
               <div className="rounded-xl bg-neutral-50 border border-neutral-200 p-4 space-y-2.5">
                 <div className="flex items-center justify-between text-xs font-mono">
-                  <span className="text-neutral-500">Plate Number</span>
+                  <span className="text-neutral-500">{t('home.specPlate')}</span>
                   <span className="font-bold text-[#F37021] text-xs">
                     {vehiclePlate}
                   </span>
                 </div>
 
                 <div className="flex items-center justify-between text-xs font-mono border-t border-neutral-200 pt-2">
-                  <span className="text-neutral-500">Make & Model</span>
+                  <span className="text-neutral-500">{t('home.specModel')}</span>
                   <span className="font-semibold text-neutral-900">
-                    {activeVehicle?.brand || 'Toyota'} {activeVehicle?.model || 'HiAce Commuter'}
+                    {vehicleModel ? model : `Toyota ${t('home.specDefaultModel')}`}
                   </span>
                 </div>
 
                 <div className="flex items-center justify-between text-xs font-mono border-t border-neutral-200 pt-2">
-                  <span className="text-neutral-500">Exterior Color</span>
+                  <span className="text-neutral-500">{t('home.specColor')}</span>
                   <span className="font-semibold text-neutral-900">
-                    {activeVehicle?.color || 'Pearl White'}
+                    {color}
                   </span>
                 </div>
 
                 <div className="flex items-start justify-between text-xs font-mono border-t border-neutral-200 pt-2 gap-4">
-                  <span className="text-neutral-500 shrink-0">Seating & Capacity</span>
+                  <span className="text-neutral-500 shrink-0">{t('home.specCapacity')}</span>
                   <span className="font-semibold text-neutral-900 text-right">
-                    {activeVehicle?.seats || '7 Passengers (Row 1: Driver + 1 Pax | Row 2: 4 Regular Seats | Row 3: 2 Wheelchair Bays)'}
+                    {seats}
                   </span>
                 </div>
 
                 {activeVehicle?.notes && (
                   <div className="flex items-start justify-between text-xs font-mono border-t border-neutral-200 pt-2 gap-4">
-                    <span className="text-neutral-500 shrink-0">Specs / Adaptations</span>
+                    <span className="text-neutral-500 shrink-0">{t('home.specNotes')}</span>
                     <span className="font-medium text-neutral-600 text-right">
-                      {activeVehicle.notes}
+                      {equipment}
                     </span>
                   </div>
                 )}

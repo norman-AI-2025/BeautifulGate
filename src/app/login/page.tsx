@@ -6,6 +6,7 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useApp } from '@/context/AppContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { AuthLoadingOverlay } from '@/components/AuthLoadingScreen';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -41,7 +42,7 @@ export default function LoginPage() {
 
   // If already logged in, redirect directly to dashboard
   useEffect(() => {
-    if (isLoaded && currentUser) {
+    if (isLoaded && currentUser && !isSubmitting) {
       if (currentUser.role === 'admin') {
         router.replace('/admin');
       } else if (currentUser.role === 'driver') {
@@ -50,7 +51,7 @@ export default function LoginPage() {
         router.replace('/portal');
       }
     }
-  }, [isLoaded, currentUser, router]);
+  }, [isLoaded, currentUser, isSubmitting, router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -92,6 +93,7 @@ export default function LoginPage() {
         }
         // Reload the provider so protected data is fetched with the new cookie.
         window.location.assign(destination);
+        return;
       } else {
         if (result.error === 'invalid_password') {
           setErrorMsg(t('auth.invalidPassword', 'Incorrect password. Please try again.'));
@@ -109,13 +111,13 @@ export default function LoginPage() {
       }
     } catch {
       setErrorMsg(t('auth.errorSignIn', 'Unable to sign in. Please check your network and credentials.'));
-    } finally {
-      setIsSubmitting(false);
     }
+    setIsSubmitting(false);
   };
 
   return (
     <div className="min-h-screen bg-neutral-100/60 flex flex-col justify-center items-center px-4 py-12 relative">
+      {isSubmitting && !isRecovery && <AuthLoadingOverlay phase="signingIn" />}
       {/* Brand Header */}
       <div className="mb-6 text-center">
         <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-2xl bg-white border border-neutral-200 shadow-xs p-2.5 mb-3">
@@ -146,7 +148,7 @@ export default function LoginPage() {
         </p>
 
         {errorMsg && (
-          <div className="mb-5 rounded-xl border border-red-200 bg-red-50/90 p-3.5 shadow-xs flex items-start gap-3 animate-in fade-in-50 duration-200">
+          <div role="alert" className="mb-5 rounded-xl border border-red-200 bg-red-50/90 p-3.5 shadow-xs flex items-start gap-3 animate-in fade-in-50 duration-200">
             <div className="h-6 w-6 rounded-full bg-red-100 text-red-600 flex items-center justify-center shrink-0 mt-0.5">
               <span className="font-black text-xs">!</span>
             </div>

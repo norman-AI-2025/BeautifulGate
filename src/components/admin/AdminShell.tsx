@@ -6,6 +6,7 @@ import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
 import { useApp } from '@/context/AppContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { AuthLoadingScreen } from '@/components/AuthLoadingScreen';
 import { UserAvatar } from '@/components/UserAvatar';
 import { ProfileModal } from '@/components/ProfileModal';
 import { PasswordResetDialog, type PasswordResetRequest } from './PasswordResetDialog';
@@ -107,14 +108,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const totalAlertsCount = pendingBookingsCount + pendingLeavesCount + pendingDonationsCount + resetRequests.length;
 
   if (!isLoaded || !currentUser || currentUser.role !== 'admin') {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[#18181B] text-white">
-        <div className="flex flex-col items-center gap-3">
-          <div className="h-8 w-8 border-2 border-slate-700 border-t-transparent rounded-full animate-spin" />
-          <p className="text-xs font-mono text-neutral-400">Loading Beautiful Gate Seremban System...</p>
-        </div>
-      </div>
-    );
+    return <AuthLoadingScreen />;
   }
 
   const navItems = [

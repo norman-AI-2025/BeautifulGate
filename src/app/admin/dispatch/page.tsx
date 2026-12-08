@@ -360,7 +360,7 @@ export default function AdminDispatchPage() {
                 <tr>
                   <th className="py-3.5 px-5">{t('admin.name', 'Name')}</th>
                   <th className="py-3.5 px-5">{t('admin.currentState', 'Status (Current State)')}</th>
-                  <th className="py-3.5 px-5">{t('admin.journeyPhase', 'Status (Journey Leg)')}</th>
+                  <th className="py-3.5 px-5">{t('admin.journeyPhase', 'Trip status')}</th>
                   <th className="py-3.5 px-5 text-right">{t('admin.action', 'Approval Action')}</th>
                 </tr>
               </thead>
@@ -567,7 +567,7 @@ export default function AdminDispatchPage() {
                                   <div className="flex items-center justify-between border-b border-blue-200/60 pb-2">
                                     <span className="font-bold text-blue-950 uppercase text-[11px] flex items-center gap-1.5">
                                       <Building2 className="h-3.5 w-3.5 text-blue-700" />
-                                      {t('admin.leg1Outbound', 'Leg 1: Home → Hospital')}
+                                      {t('admin.trip1Outbound', 'Trip 1: Home → Hospital')}
                                     </span>
                                     <span className="font-mono font-bold text-blue-900 bg-blue-100 px-2 py-0.5 rounded text-[11px] tabular-nums">
                                       {outbound.appointment_time}
@@ -599,7 +599,7 @@ export default function AdminDispatchPage() {
                                     <div className="flex items-center justify-between border-b border-amber-200/60 pb-2">
                                       <span className="font-bold text-amber-950 uppercase text-[11px] flex items-center gap-1.5">
                                         <Building2 className="h-3.5 w-3.5 text-amber-700" />
-                                        {t('admin.leg2Return', 'Leg 2: Hospital → Home')}
+                                        {t('admin.trip2Return', 'Trip 2: Hospital → Home')}
                                       </span>
                                       <span className="font-mono font-bold text-amber-900 bg-amber-100 px-2 py-0.5 rounded text-[11px] tabular-nums">
                                         {returnLeg.appointment_time}
