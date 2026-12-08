@@ -46,3 +46,5 @@ next-env.d.ts
 supabase/migrations/*
 !supabase/migrations/20261208_officer_transit.sql
 
+
+!supabase/migrations/20261208103236_atomic_transit_reschedule.sql

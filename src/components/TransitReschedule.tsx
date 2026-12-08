@@ -4,10 +4,18 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { CalendarClock, Check, ChevronDown } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
 import { transitDateKey, transitSlotKey } from '@/lib/transitCapacity';
-import type { TransitBooking } from '@/types';
+import type { TransitBooking, TransitService } from '@/types';
 import { TIME_SLOTS_TABLE } from './WeeklyTimetable';
 
-export function TransitReschedule({ booking }: { booking: TransitBooking }) {
+function timeFor(booking: TransitBooking) {
+  const key = transitSlotKey(booking.date, booking.appointment_time);
+  return TIME_SLOTS_TABLE.find(slot => transitSlotKey(booking.date, slot) === key)
+    ?.split(' - ')[0].toUpperCase() || '';
+}
+
+export function TransitReschedule({ service }: { service: TransitService }) {
+  const booking = service.outbound;
+  const returnTrip = service.isRoundtrip ? service.returnLeg : undefined;
   const { t } = useLanguage();
   const formId = useId();
   const editButton = useRef<HTMLButtonElement>(null);
@@ -15,6 +23,7 @@ export function TransitReschedule({ booking }: { booking: TransitBooking }) {
   const [saved, setSaved] = useState(false);
   const [date, setDate] = useState('');
   const [time, setTime] = useState('');
+  const [returnTime, setReturnTime] = useState('');
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
 
@@ -27,7 +36,7 @@ export function TransitReschedule({ booking }: { booking: TransitBooking }) {
     return () => window.clearTimeout(timer);
   }, [saved]);
 
-  if (booking.status !== 'pending' && booking.status !== 'approved') return null;
+  if ([booking, ...(returnTrip ? [returnTrip] : [])].some(trip => !['pending', 'approved'].includes(trip.status))) return null;
   const label = t('bookingFlow.editSchedule', 'Edit date and time');
   const Icon = saved ? Check : CalendarClock;
 
@@ -39,8 +48,8 @@ export function TransitReschedule({ booking }: { booking: TransitBooking }) {
           if (!open) {
             const day = transitDateKey(booking.date);
             setDate(day);
-            const slot = TIME_SLOTS_TABLE.find(item => transitSlotKey(day, item) === transitSlotKey(day, booking.appointment_time));
-            setTime(slot?.split(' - ')[0].toUpperCase() || '');
+            setTime(timeFor(booking));
+            setReturnTime(returnTrip ? timeFor(returnTrip) : '');
             setMessage('');
             setSaved(false);
           }
@@ -50,7 +59,7 @@ export function TransitReschedule({ booking }: { booking: TransitBooking }) {
           {!saved && label}
           {open && <ChevronDown aria-hidden="true" className="ml-auto size-4 shrink-0 rotate-180" />}
         </button>
-        {open && <form id={formId} className="grid gap-3 border-t border-orange-200 px-3.5 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end" onSubmit={async event => {
+        {open && <form id={formId} className="grid gap-3 border-t border-orange-200 px-3.5 py-3 sm:grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] sm:items-end" onSubmit={async event => {
           event.preventDefault();
           if (saving) return;
           setSaving(true);
@@ -58,7 +67,7 @@ export function TransitReschedule({ booking }: { booking: TransitBooking }) {
           try {
             const response = await fetch(`/api/data/transit_bookings?id=eq.${encodeURIComponent(booking.id)}`, {
               method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ date, appointment_time: time }),
+              body: JSON.stringify({ date, appointment_time: time, ...(returnTrip && { return_id: returnTrip.id, return_time: returnTime }) }),
             });
             if (!response.ok) {
               const result = await response.json().catch(() => null);
@@ -75,10 +84,17 @@ export function TransitReschedule({ booking }: { booking: TransitBooking }) {
           }
         }}>
           <label className="grid min-w-0 gap-1 font-medium">{t('bookingFlow.stepDate', 'Date')}<input className="apple-input w-full min-w-0" required type="date" value={date} onChange={event => setDate(event.target.value)} /></label>
-          <label className="grid min-w-0 gap-1 font-medium">{t('bookingFlow.stepTimes', 'Time')}<select className="apple-input w-full min-w-0" required value={time} onChange={event => setTime(event.target.value)}>
+          <label className="grid min-w-0 gap-1 font-medium">{returnTrip ? t('admin.goTrip', 'Outbound trip') : t('bookingFlow.stepTimes', 'Time')}<select className="apple-input w-full min-w-0" required value={time} onChange={event => setTime(event.target.value)}>
             <option value="">—</option>
             {TIME_SLOTS_TABLE.map(slot => slot.split(' - ')[0].toUpperCase()).map(slot => <option key={slot}>{slot}</option>)}
           </select></label>
+          {returnTrip && <label className="grid min-w-0 gap-1 font-medium">
+            {t('admin.returnTrip', 'Return trip')}
+            <select className="apple-input w-full min-w-0" required value={returnTime} onChange={event => setReturnTime(event.target.value)}>
+              <option value="">—</option>
+              {TIME_SLOTS_TABLE.map(slot => slot.split(' - ')[0].toUpperCase()).map(slot => <option key={slot}>{slot}</option>)}
+            </select>
+          </label>}
           <button disabled={saving} className="min-h-11 rounded-xl bg-orange-700 px-4 py-2 font-semibold text-white hover:bg-orange-800 disabled:opacity-50">{t('common.save', 'Save')}</button>
         </form>}
       </div>

@@ -523,16 +523,16 @@ export default function AdminDispatchPage() {
                                   {t('admin.decline', 'Decline')}
                                 </button>
                               </>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setExpandedBookingId(isExpanded ? null : service.id)}
-                                className="h-8 px-3 rounded-lg border border-neutral-200 bg-white hover:bg-neutral-100 text-neutral-700 font-bold text-xs flex items-center gap-1 transition-colors tap-target cursor-pointer"
-                              >
-                                <span>{isExpanded ? t('common.hide', 'Hide') : t('common.details', 'Details')}</span>
-                                {isExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                              </button>
-                            )}
+                            ) : null}
+                            <button
+                              type="button"
+                              aria-expanded={isExpanded}
+                              onClick={() => setExpandedBookingId(isExpanded ? null : service.id)}
+                              className="h-8 px-3 rounded-lg border border-neutral-200 bg-white hover:bg-neutral-100 text-neutral-700 font-bold text-xs flex items-center gap-1 transition-colors tap-target cursor-pointer"
+                            >
+                              <span>{isExpanded ? t('common.hide', 'Hide') : t('common.details', 'Details')}</span>
+                              {isExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -542,14 +542,7 @@ export default function AdminDispatchPage() {
                         <tr className="bg-neutral-50/80">
                           <td colSpan={4} className="p-4 sm:p-5 border-t border-neutral-200">
                             <div className="rounded-2xl border border-neutral-200 bg-white p-5 space-y-4 shadow-xs">
-                              <div className="grid gap-3 sm:grid-cols-2">
-                                {[outbound, ...(returnLeg ? [returnLeg] : [])].filter(leg => leg.status === 'pending' || leg.status === 'approved').map(leg => (
-                                  <section key={leg.id} className="space-y-2">
-                                    <p className="text-sm font-semibold">{leg === returnLeg ? t('admin.returnTrip', 'Return trip') : t('admin.goTrip', 'Outbound trip')}</p>
-                                    <TransitReschedule booking={leg} />
-                                  </section>
-                                ))}
-                              </div>
+                              <TransitReschedule service={service} />
                               <div className="flex items-center justify-between pb-3 border-b border-neutral-100">
                                 <div className="flex items-center gap-2">
                                   <span className="text-xs font-bold uppercase tracking-wider text-neutral-900">

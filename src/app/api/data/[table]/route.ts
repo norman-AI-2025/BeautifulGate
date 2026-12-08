@@ -1,7 +1,9 @@
 import { after, NextRequest, NextResponse } from 'next/server';
 import { DASHBOARD_CHANGE_TOPIC, getServerSupabase } from '@/lib/serverSupabase';
 import { verifySessionToken, type SessionUser } from '@/lib/serverAuth';
-import { ALL_TRANSIT_SEATS, splitTransitSeats, transitSlotKey } from '@/lib/transitCapacity';
+import { groupBookingsIntoServices } from '@/lib/transitService';
+import type { TransitBooking } from '@/types';
+import { ALL_TRANSIT_SEATS, splitTransitSeats, transitDateKey, transitSlotKey } from '@/lib/transitCapacity';
 
 const TABLES = new Set([
   'profiles', 'transit_bookings', 'card_products', 'card_work_logs',
@@ -291,7 +293,7 @@ async function writeExisting(request: NextRequest, ctx: Context) {
     if (!changes || typeof changes !== 'object' || Array.isArray(changes)) return fail(400, 'Invalid data.');
     if ('date' in changes || 'appointment_time' in changes) {
       if (user.role !== 'admin' && user.role !== 'officer') return fail(403, 'Not permitted.');
-      if (Object.keys(changes).some(key => !['date', 'appointment_time'].includes(key))) return fail(400, 'Only schedule fields may be changed.');
+      if (Object.keys(changes).some(key => !['date', 'appointment_time', 'return_id', 'return_time'].includes(key))) return fail(400, 'Only schedule fields may be changed.');
       return reschedule(request, client, id, changes);
     }
     if (user.role === 'officer') return fail(403, 'Not permitted.');
@@ -332,47 +334,108 @@ async function writeExisting(request: NextRequest, ctx: Context) {
 async function reschedule(request: NextRequest, client: NonNullable<ReturnType<typeof getServerSupabase>>, id: string, changes: Row) {
   const date = String(changes.date || '');
   const time = String(changes.appointment_time || '');
-  const slot = transitSlotKey(date, time);
-  const minutes = Number(slot.split(':')[1]);
   const parsed = new Date(`${date}T00:00:00+08:00`);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^(0[1-9]|1[0-2]):(00|30) (AM|PM)$/.test(time) ||
-      !Number.isFinite(parsed.getTime()) || new Date(parsed.getTime() + 28_800_000).toISOString().slice(0, 10) !== date ||
-      minutes < 390 || minutes > 960 || parsed.getTime() + minutes * 60_000 <= Date.now()) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(parsed.getTime()) ||
+      new Date(parsed.getTime() + 28_800_000).toISOString().slice(0, 10) !== date) {
     return fail(400, 'Choose a future service date and time.');
   }
   const { data: booking, error } = await client.from('transit_bookings').select('*').eq('id', id).maybeSingle();
   if (error || !booking) return fail(404, 'Booking not found.');
-  if (!['pending', 'approved'].includes(booking.status) || /"dispatch_status"\s*:\s*"(?!approved")/.test(booking.rating_feedback || '')) {
-    return fail(409, 'Only pending or approved trips can be rescheduled.');
-  }
-  const [departures, leaves, vehicles] = await Promise.all([
-    client.from('transit_bookings').select('id,date,appointment_time,assigned_space,rating_feedback').neq('status', 'declined').or(
-      `date.ilike.*${date.slice(0, 4)}*,rating_feedback.like.*${id.replace(/[^a-zA-Z0-9-]/g, '')}*`),
+
+  const linkedId = (feedback: string | null) => /"linked_booking_id"\s*:\s*"([^"]+)"/.exec(feedback || '')?.[1];
+  const link = linkedId(booking.rating_feedback);
+  const filters = [`date.ilike.*${date.slice(0, 4)}*`];
+  const oldYear = transitDateKey(booking.date).slice(0, 4);
+  if (/^\d{4}$/.test(oldYear) && oldYear !== date.slice(0, 4)) filters.push(`date.ilike.*${oldYear}*`);
+  const filterId = /^[a-zA-Z0-9-]+$/;
+  if (filterId.test(id)) filters.push(`rating_feedback.like.*${id}*`);
+  if (link && filterId.test(link)) filters.push(`id.eq.${link}`);
+
+  const [leaves, vehicles] = await Promise.all([
     client.from('driver_leaves').select('*').eq('status', 'approved'),
     client.from('vehicles').select('*').eq('status', 'maintenance'),
   ]);
-  if (departures.error || leaves.error || vehicles.error) return fail(502, 'Could not verify availability.');
+  if (leaves.error || vehicles.error) return fail(502, 'Could not verify availability.');
   if (leaves.data.some(row => (row.date || row.leave_date) === date) ||
       vehicles.data.some(row => !row.maintenance_start_date || (date >= row.maintenance_start_date && date <= (row.maintenance_end_date || row.maintenance_start_date)))) {
     return fail(409, 'Service is unavailable on that date.');
   }
-  const linkedId = /"linked_booking_id"\s*:\s*"([^"]+)"/.exec(booking.rating_feedback || '')?.[1];
-  const compareSlot = (otherDate: string, otherTime: string) => {
-    const [day, minute] = transitSlotKey(otherDate, otherTime).split(':');
-    return day === date ? minutes - Number(minute) : date.localeCompare(day);
-  };
-  if (linkedId) {
-    const { data: outbound, error: outboundError } = await client.from('transit_bookings').select('date,appointment_time').eq('id', linkedId).maybeSingle();
-    if (outboundError) return fail(502, 'Could not verify the outbound trip.');
-    if (outbound && compareSlot(outbound.date, outbound.appointment_time) <= 0) return fail(409, 'Return must be after the outbound trip.');
+
+  const departures = [];
+  const pageSize = 500;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await client.from('transit_bookings')
+      .select('id,date,appointment_time,assigned_space,rating_feedback,status,updated_at,passenger_id,passenger_name,phone,hospital_name,clinic_department,created_at')
+      .or(filters.join(',')).order('created_at', { ascending: false }).order('id').range(offset, offset + pageSize - 1);
+    if (error) return fail(502, 'Could not verify availability.');
+    departures.push(...data);
+    if (data.length < pageSize) break;
   }
-  if (departures.data.some(row => row.id !== id &&
-      /"linked_booking_id"\s*:\s*"([^"]+)"/.exec(row.rating_feedback || '')?.[1] === id &&
-      compareSlot(row.date, row.appointment_time) >= 0)) return fail(409, 'Outbound must be before the return trip.');
-  const seats = splitTransitSeats(booking.assigned_space);
-  if (departures.data.some(row => row.id !== id && transitSlotKey(row.date, row.appointment_time) === slot &&
-      splitTransitSeats(row.assigned_space).some(seat => seats.includes(seat)))) return fail(409, 'The assigned seats are not available at that time.');
-  return forward(request, 'transit_bookings', { date, appointment_time: time, updated_at: new Date().toISOString() }, id);
+  if (!departures.some(row => row.id === id)) departures.push(booking);
+  const services = groupBookingsIntoServices(departures.map(row => ({
+    ...row,
+    journey_type: row.rating_feedback?.includes('[journey:return]') ? 'return' : undefined,
+    linked_booking_id: linkedId(row.rating_feedback),
+  } as TransitBooking)));
+  const service = services.find(item => item.outbound.id === id || item.returnLeg?.id === id);
+  const outbound = departures.find(row => row.id === service?.outbound.id) ?? booking;
+  const returnTrip = service?.isRoundtrip ? departures.find(row => row.id === service.returnLeg?.id) : undefined;
+
+  if ((changes.return_id !== undefined || changes.return_time !== undefined) &&
+      (!returnTrip || changes.return_id !== returnTrip.id || typeof changes.return_time !== 'string' || id !== outbound.id)) {
+    return fail(409, 'The linked trips have changed. Refresh and try again.');
+  }
+  const trips = returnTrip
+    ? [
+        { row: outbound, time: id === outbound.id ? time : outbound.appointment_time },
+        { row: returnTrip, time: id === returnTrip.id ? time : String(changes.return_time ?? returnTrip.appointment_time) },
+      ]
+    : [{ row: booking, time }];
+  const minutes = (value: string) => Number(transitSlotKey(date, value).split(':')[1]);
+  for (const trip of trips) {
+    if (!['pending', 'approved'].includes(trip.row.status) ||
+        /"dispatch_status"\s*:\s*"(?!approved")/.test(trip.row.rating_feedback || '')) {
+      return fail(409, 'Only pending or approved trips can be rescheduled.');
+    }
+    const minute = minutes(trip.time);
+    if (!/^(0[1-9]|1[0-2]):(00|30) (AM|PM)$/.test(trip.time) ||
+        !Number.isFinite(minute) || minute < 390 || minute > 960 || parsed.getTime() + minute * 60_000 <= Date.now()) {
+      return fail(400, 'Choose a future service date and time.');
+    }
+  }
+  if (returnTrip && minutes(trips[1].time) <= minutes(trips[0].time)) {
+    return fail(409, 'Return must be after the outbound trip.');
+  }
+  const tripIds = new Set(trips.map(trip => trip.row.id));
+  for (const trip of trips) {
+    const seats = splitTransitSeats(trip.row.assigned_space);
+    if (departures.some(row => !tripIds.has(row.id) && row.status !== 'declined' &&
+        transitSlotKey(row.date, row.appointment_time) === transitSlotKey(date, trip.time) &&
+        splitTransitSeats(row.assigned_space).some(seat => seats.includes(seat)))) {
+      return fail(409, 'The assigned seats are not available at that time.');
+    }
+  }
+  if (!returnTrip) {
+    return forward(request, 'transit_bookings', { date, appointment_time: time, updated_at: new Date().toISOString() }, id);
+  }
+
+  // Move the return first if the outbound needs its old slot.
+  if (transitSlotKey(date, trips[0].time) === transitSlotKey(returnTrip.date, returnTrip.appointment_time)) trips.reverse();
+  const { error: updateError } = await client.rpc('reschedule_transit_pair', {
+    service_date: date,
+    trips: trips.map(trip => ({ id: trip.row.id, time: trip.time, version: trip.row.updated_at })),
+  });
+  if (updateError) {
+    if (['23505', '23514', '40001'].includes(updateError.code)) {
+      return fail(409, 'The trips or assigned seats have changed. Refresh and try again.');
+    }
+    console.error('Round-trip reschedule failed:', updateError.code);
+    return fail(502, 'Could not update the schedule.');
+  }
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (url && key) notifyDashboardChange(url, key, 'transit_bookings');
+  return new NextResponse(null, { status: 204 });
 }
 
 export async function PATCH(request: NextRequest, ctx: Context) {

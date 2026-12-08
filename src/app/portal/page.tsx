@@ -80,10 +80,11 @@ export default function MobileArtisanPortalPage() {
 
   // User's specific bookings
   const userBookings = useMemo(() => {
+    if (isOfficer) return bookings;
     return bookings.filter(b => 
       currentUser ? (b.booked_by === currentUser.id || b.passenger_id === currentUser.id || b.passenger_name === currentUser.full_name) : true
     );
-  }, [bookings, currentUser]);
+  }, [bookings, currentUser, isOfficer]);
 
   // Unified Services: Home -> Hospital -> Home is ONE service
   const userServices = useMemo(() => {
@@ -140,11 +141,11 @@ export default function MobileArtisanPortalPage() {
   };
 
   function renderService(service: TransitService) {
-    const canSwitchTrips = service.isCompleted && service.isRoundtrip && Boolean(service.returnLeg);
-    const selectedTrip = completedTripSelections[service.id] ?? 'outbound';
-    const leg = service.isCompleted
-      ? (canSwitchTrips && selectedTrip === 'return' ? service.returnLeg! : service.outbound)
-      : service.activeLeg;
+    const canSwitchTrips = (isOfficer || service.isCompleted) && service.isRoundtrip && Boolean(service.returnLeg);
+    const selectedTrip = completedTripSelections[service.id] ?? (service.isCompleted ? 'outbound' : service.currentPhase);
+    const leg = canSwitchTrips
+      ? (selectedTrip === 'return' ? service.returnLeg! : service.outbound)
+      : service.isCompleted ? service.outbound : service.activeLeg;
     const isReturn = leg === service.returnLeg;
     const driver = profiles.find(profile => profile.role === 'driver'
       && (profile.id === leg.assigned_driver || profile.full_name === leg.assigned_driver));
@@ -165,6 +166,7 @@ export default function MobileArtisanPortalPage() {
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-orange-100 bg-linear-to-br from-orange-50 via-amber-50/60 to-white px-4 py-4 sm:px-5">
           <div className="flex min-w-0 items-center gap-3">
             <div>
+              {isOfficer && <p className="text-sm font-semibold text-neutral-800">{service.passenger_name}</p>}
               <h3 className="text-xl leading-tight font-bold tracking-tight text-neutral-950">{leg.appointment_time}</h3>
               <p className="mt-0.5 text-sm text-neutral-700">{leg.date || service.date}</p>
             </div>
@@ -247,7 +249,9 @@ export default function MobileArtisanPortalPage() {
             </div>
           )}
 
-          {service.isCompleted && !service.isDeclined && (
+          {isOfficer && <TransitReschedule service={service} />}
+
+          {!isOfficer && service.isCompleted && !service.isDeclined && (
             <div className="space-y-2">
               <ServiceRatingCard booking={ratingBooking} />
               <button type="button" onClick={() => setSelectedDonationBooking(ratingBooking)} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-neutral-200 px-3 text-sm font-semibold text-neutral-800 hover:bg-neutral-50">
@@ -464,16 +468,6 @@ export default function MobileArtisanPortalPage() {
             {/* ----------------- SUB-VIEW 2: BOOKING STATUS ----------------- */}
             {transitTab === 'status' && (
               <div className="space-y-4">
-                {isOfficer && <section className="space-y-3 rounded-2xl border bg-white p-4">
-                  <h2 className="font-bold">{t('bookingFlow.editSchedule', 'Edit date and time')}</h2>
-                  {bookings.filter(booking => booking.status === 'pending' || booking.status === 'approved').map(booking => (
-                    <article key={booking.id} className="space-y-2 border-t pt-3">
-                      <p className="font-semibold">{booking.passenger_name} · {booking.date} · {booking.appointment_time}</p>
-                      <p className="text-sm">{booking.pickup_address} → {booking.hospital_name}</p>
-                      <TransitReschedule booking={booking} />
-                    </article>
-                  ))}
-                </section>}
                 {pickupInProgress && renderService(pickupInProgress)}
                 {activeServices.filter(service => service.id !== pickupServiceId).map(renderService)}
                 {pendingServices.map(renderService)}
