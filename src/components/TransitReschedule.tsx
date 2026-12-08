@@ -13,7 +13,10 @@ function timeFor(booking: TransitBooking) {
     ?.split(' - ')[0].toUpperCase() || '';
 }
 
-export function TransitReschedule({ service }: { service: TransitService }) {
+export function TransitReschedule({ service, constrainDateField = false }: {
+  service: TransitService;
+  constrainDateField?: boolean;
+}) {
   const booking = service.outbound;
   const returnTrip = service.isRoundtrip ? service.returnLeg : undefined;
   const { t } = useLanguage();
@@ -59,7 +62,7 @@ export function TransitReschedule({ service }: { service: TransitService }) {
           {!saved && label}
           {open && <ChevronDown aria-hidden="true" className="ml-auto size-4 shrink-0 rotate-180" />}
         </button>
-        {open && <form id={formId} className="grid gap-3 border-t border-orange-200 px-3.5 py-3 sm:grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] sm:items-end" onSubmit={async event => {
+        {open && <form id={formId} className={`grid gap-3 border-t border-orange-200 px-3.5 py-3 sm:grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] sm:items-end ${constrainDateField ? 'min-w-0 grid-cols-1' : ''}`} onSubmit={async event => {
           event.preventDefault();
           if (saving) return;
           setSaving(true);
@@ -83,7 +86,16 @@ export function TransitReschedule({ service }: { service: TransitService }) {
             setSaving(false);
           }
         }}>
-          <label className="grid min-w-0 gap-1 font-medium">{t('bookingFlow.stepDate', 'Date')}<input className="apple-input w-full min-w-0" required type="date" value={date} onChange={event => setDate(event.target.value)} /></label>
+          <label className={`grid min-w-0 gap-1 font-medium ${constrainDateField ? 'grid-cols-1' : ''}`}>
+            {t('bookingFlow.stepDate', 'Date')}
+            <input
+              className={`apple-input w-full min-w-0 ${constrainDateField ? 'block box-border max-w-full appearance-none [&::-webkit-date-and-time-value]:min-w-0 [&::-webkit-date-and-time-value]:text-left' : ''}`}
+              required
+              type="date"
+              value={date}
+              onChange={event => setDate(event.target.value)}
+            />
+          </label>
           <label className="grid min-w-0 gap-1 font-medium">{returnTrip ? t('admin.goTrip', 'Outbound trip') : t('bookingFlow.stepTimes', 'Time')}<select className="apple-input w-full min-w-0" required value={time} onChange={event => setTime(event.target.value)}>
             <option value="">—</option>
             {TIME_SLOTS_TABLE.map(slot => slot.split(' - ')[0].toUpperCase()).map(slot => <option key={slot}>{slot}</option>)}

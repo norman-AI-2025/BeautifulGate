@@ -249,7 +249,7 @@ export default function MobileArtisanPortalPage() {
             </div>
           )}
 
-          {isOfficer && <TransitReschedule service={service} />}
+          {isOfficer && <TransitReschedule service={service} constrainDateField />}
 
           {!isOfficer && service.isCompleted && !service.isDeclined && (
             <div className="space-y-2">
